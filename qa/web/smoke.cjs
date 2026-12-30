@@ -1,0 +1,154 @@
+const { chromium } = require(process.env.HOPPIN_QA_PLAYWRIGHT || 'playwright');
+const path = require('path'), fs = require('fs'), assert = require('assert');
+const ROOT = path.resolve(process.argv[2] || 'dist');
+const OUT = path.resolve(process.argv[3] || 'docs/qa/comprehensive/web');
+fs.mkdirSync(OUT,{recursive:true});
+const ORIGIN = 'http://hoppin-qa.invalid';
+const mime = {'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.css':'text/css'};
+const file = p => fs.existsSync(p) && fs.statSync(p).isFile();
+function resolve(url) {
+ let route = decodeURIComponent(new URL(url).pathname);
+ let p = path.join(ROOT, route);
+ if(route.startsWith('/trail/') && route.split('/').length===3 && route!='/trail/new' && !file(p)) p=path.join(ROOT,'trail/[id].html');
+ else if(route.startsWith('/user/') && route.split('/').length===3 && !file(p)) p=path.join(ROOT,'user/[slug].html');
+ if(file(p)) return p;
+ if(file(p+'.html')) return p+'.html';
+ if(file(path.join(p,'index.html'))) return path.join(p,'index.html');
+ return null;
+}
+async function screenshot(page,name) { await page.screenshot({path:path.join(OUT,name+'.png'),animations:'disabled'}); }
+async function visible(locator) {await locator.last().waitFor({state:'visible',timeout:20000});}
+async function clickText(page,text) {await page.getByText(text,{exact:true}).first().click();}
+(async()=>{
+const browser = await chromium.launch({headless:true,...(process.env.HOPPIN_QA_CHROME ? {executablePath:process.env.HOPPIN_QA_CHROME} : {}),args:['--disable-background-networking','--no-proxy-server']});
+const context=await browser.newContext({viewport:{width:1365,height:900},colorScheme:'light',deviceScaleFactor:1});
+const external=new Set(), pageErrors=[];
+await context.route('**/*', async r=>{
+ const u=r.request().url();
+ if(!u.startsWith(ORIGIN+'/')) {external.add(new URL(u).hostname); await r.abort('blockedbyclient'); return;}
+ const p=resolve(u);
+ if(p) await r.fulfill({path:p,contentType:mime[path.extname(p)]||'application/octet-stream'});
+ else await r.fulfill({status:404,body:'Not found'});
+});
+const page=await context.newPage();
+page.on('pageerror',e=>{pageErrors.push(e.message);console.log('PAGE ERROR',e.stack);});
+try {
+ await page.goto(ORIGIN+'/');
+ await page.waitForURL('**/onboarding',{timeout:20000});
+ await visible(page.getByText('Collect moments. Discover places.'));
+ await screenshot(page,'desktop-onboarding-light');
+ await clickText(page,'Start my passport');
+ await page.waitForURL('**/home',{timeout:20000});
+ await visible(page.getByRole('navigation',{name:'Primary navigation'}));
+ await visible(page.getByLabel('Your passport totals'));
+ assert.equal(await page.getByRole('link',{name:'Create a new passport stamp'}).count(),1);
+ assert.equal(await page.locator('nav a[aria-current="page"]').textContent(),'Passport');
+ await visible(page.getByText('Passport cities',{exact:true}));
+ await visible(page.getByRole('img',{name:'Map of the cities in your passport'}));
+ await page.getByRole('button',{name:'Show world map'}).click();
+ await page.getByRole('button',{name:'Fit map to passport cities'}).click();
+ await page.getByRole('button',{name:/Berlin, Germany, 3 stamps/}).click();
+ assert.equal(await page.getByRole('button',{name:/Berlin, Germany, 3 stamps/}).evaluate(el=>el.getAttribute('aria-selected')??el.getAttribute('aria-pressed')),'true');
+ await page.getByRole('button',{name:/Naples, Italy, 2 stamps/}).click();
+ await screenshot(page,'desktop-passport-light');
+ // Native browser link is focusable and keyboard operation activates it.
+ const trails=page.getByRole('navigation',{name:'Primary navigation'}).getByRole('link',{name:'Trails'});
+ await trails.focus();
+ assert.equal(await trails.evaluate(el=>document.activeElement===el),true);
+ await screenshot(page,'desktop-navigation-keyboard-focus');
+ await trails.press('Enter');
+ await page.waitForURL('**/passport',{timeout:20000});
+ await visible(page.getByText('Your trails'));
+ assert.equal(await page.getByRole('link',{name:'Create trail'}).count(),1);
+ assert.equal(await page.locator('nav a[aria-current="page"]').textContent(),'Trails');
+ await page.getByRole('button',{name:/Berlin dark beers/}).click();
+ await visible(page.getByText('Midnight Grain Stout'));
+ await screenshot(page,'desktop-trails-light');
+ await page.getByRole('link',{name:'Create trail'}).click();
+ await page.waitForURL('**/trail/new');
+ await visible(page.getByText('Create a trail'));
+ await screenshot(page,'desktop-new-trail-light');
+ await page.getByLabel('Close trail composer').click();
+ await page.waitForURL('**/passport');
+ await page.getByRole('navigation',{name:'Primary navigation'}).getByRole('link',{name:'Passport'}).click();
+ await page.waitForURL('**/home');
+ await page.getByRole('link',{name:'Create a new passport stamp'}).click();
+ await page.waitForURL('**/checkin');
+ await visible(page.getByText('New stamp'));
+ await screenshot(page,'desktop-new-stamp-light');
+ await page.getByLabel('Close check-in').click();
+ await page.waitForURL('**/home');
+ await page.getByRole('navigation',{name:'Primary navigation'}).getByRole('link',{name:'Discover'}).click();
+ await page.waitForURL('**/discover');
+ await visible(page.getByText('Public trails',{exact:true}));
+ await visible(page.getByText('Find your next adventure.'));
+ await screenshot(page,'desktop-discover-light');
+ await page.getByRole('textbox',{name:'Search stamps and trails'}).fill('Naples');
+ await visible(page.getByText('Naples pizza discoveries',{exact:true}));
+ await page.getByRole('textbox',{name:'Search stamps and trails'}).fill('no-such-place-hoppin');
+ await visible(page.getByText('No stamps or trails to discover yet.'));
+ await page.getByRole('textbox',{name:'Search stamps and trails'}).fill('');
+ await page.emulateMedia({colorScheme:'dark'});
+ await screenshot(page,'desktop-discover-dark');
+ await page.setViewportSize({width:390,height:844});
+ await page.locator('nav[aria-label="Primary navigation"]').waitFor({state:'detached'});
+ await screenshot(page,'compact-discover-dark');
+ await page.emulateMedia({colorScheme:'light'});
+ await screenshot(page,'compact-discover-light');
+ await page.setViewportSize({width:1365,height:900});
+ await visible(page.getByRole('navigation',{name:'Primary navigation'}));
+ await page.getByRole('navigation',{name:'Primary navigation'}).getByRole('link',{name:'Profile'}).click();
+ await page.waitForURL('**/profile');
+ await visible(page.getByText('Share public profile',{exact:true}));
+ await screenshot(page,'desktop-profile-light');
+ await page.emulateMedia({colorScheme:'dark'});
+ await page.getByRole('navigation',{name:'Primary navigation'}).getByRole('link',{name:'Passport'}).click();
+ await page.waitForURL('**/home');
+ await visible(page.getByLabel('Your passport totals'));
+ await screenshot(page,'desktop-passport-dark');
+ assert.equal(await page.locator('.hoppin-web-header').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(17, 28, 24)');
+ // The same navigator should survive shrinking the browser.
+ await page.setViewportSize({width:390,height:844});
+ await page.locator('nav[aria-label="Primary navigation"]').waitFor({state:'detached'});
+ await page.emulateMedia({colorScheme:'light'});
+ await page.waitForTimeout(350);
+ await screenshot(page,'compact-passport-light');
+ await visible(page.getByLabel('Create a new passport stamp'));
+ await page.getByLabel('Create a new passport stamp').click();
+ await page.waitForURL('**/checkin');
+ await visible(page.getByText('New stamp'));
+ await screenshot(page,'compact-new-stamp-light');
+ await page.getByLabel('Close check-in').click();
+ await page.waitForURL('**/home');
+ // Compact web native-style tab bar uses links/forms; locate visible destination.
+ console.log('COMPACT INTERACTIVE',await page.locator('a,button,[role="tab"]').evaluateAll(els=>els.filter(e=>e.getBoundingClientRect().width>0).map(e=>[e.tagName,e.getAttribute('role'),e.getAttribute('href'),e.getAttribute('aria-label'),e.textContent?.trim()]).slice(0,35)));
+ let compactTrail=page.getByRole('tab',{name:'Trails'});
+ if(!await compactTrail.count()) compactTrail=page.getByText('Trails',{exact:true}).last();
+ await compactTrail.click();
+ await page.waitForURL('**/passport');
+ await visible(page.getByLabel('Back to Trails'));
+ await screenshot(page,'compact-selected-trail-light');
+ await page.getByLabel('Back to Trails').click();
+ await visible(page.getByRole('heading',{name:'Your trails'}));
+ await screenshot(page,'compact-trails-light');
+ await page.getByLabel('Create trail').click();
+ await page.waitForURL('**/trail/new');
+ await visible(page.getByText('Create a trail'));
+ await screenshot(page,'compact-new-trail-light');
+ await page.getByLabel('Close trail composer').click();
+ await page.waitForURL('**/passport');
+ await page.setViewportSize({width:1365,height:900});
+ await page.goto(ORIGIN+'/trail/new');
+ await visible(page.getByText('Create a trail'));
+ await page.goto(ORIGIN+'/trail/trail_1');
+ await visible(page.getByText('Berlin dark beers',{exact:true}).first());
+ await visible(page.getByText('Midnight Grain Stout'));
+ await screenshot(page,'direct-trail-light');
+ await page.goto(ORIGIN+'/user/ava_travel');
+ await visible(page.getByText('Ava Hopper',{exact:true}).first());
+ await screenshot(page,'direct-profile-light');
+ console.log('PASS desktop and compact routes, actions, themes, direct route fallbacks, keyboard navigation');
+ assert.deepEqual(pageErrors,[]);
+} catch(e) { await screenshot(page,'last-failure'); console.log('AT',page.url()); console.log((await page.locator('body').innerText()).slice(0,1600)); throw e; }
+finally { console.log('External requests blocked:', [...external].join(', ')); console.log('Page errors:',pageErrors.length); await browser.close(); }
+})().catch(e=>{console.error(e);process.exit(1)});

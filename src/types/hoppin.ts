@@ -80,10 +80,27 @@ export interface LocationHint {
 
 export type CheckinScope = 'venue' | 'city';
 
+/** Keep category-specific data at the edges; location, rating and trail membership are shared. */
+export type ExperienceCategory = 'beer' | 'pizza' | 'wine' | 'cocktail' | 'whiskey' | 'burger' | 'hot_dog' | 'coffee' | 'taco' | 'ice_cream' | 'bakery';
+export type NonBeerCategory = Exclude<ExperienceCategory, 'beer'>;
+export type TrailCategory = ExperienceCategory | 'mixed';
+
+export interface ExperienceSummary {
+  category: ExperienceCategory;
+  name: string;
+  detail?: string;
+}
+
+export type Experience =
+  | (ExperienceSummary & { category: 'beer'; beer: Beer })
+  | (ExperienceSummary & { category: NonBeerCategory });
+
 export interface Checkin {
   id: string;
   profileId: string;
-  beer: Beer;
+  experience: Experience;
+  /** Legacy convenience, present for actual beer stamps only. */
+  beer?: Beer;
   scope: CheckinScope;
   venue?: Venue;
   city?: CityLocation;
@@ -116,6 +133,7 @@ export interface TrailItem {
   city?: CityLocation;
   title?: string;
   style?: BeerStyle;
+  experience?: ExperienceSummary;
   checkedAt?: string;
   note?: string;
   createdAt: string;
@@ -125,6 +143,7 @@ export interface Trail {
   id: string;
   profileId: string;
   title: string;
+  category?: TrailCategory;
   description?: string;
   privacy: PrivacyLevel;
   coverImage?: string;
@@ -155,6 +174,7 @@ export type CreateTrailItemInput =
 export interface CreateTrailInput {
   profileId?: string;
   title: string;
+  category?: TrailCategory;
   description?: string;
   privacy?: PrivacyLevel;
   coverImage?: string;
@@ -163,6 +183,7 @@ export interface CreateTrailInput {
 
 export interface UpdateTrailInput {
   title?: string;
+  category?: TrailCategory;
   description?: string | null;
   privacy?: PrivacyLevel;
   coverImage?: string | null;
@@ -174,6 +195,7 @@ export interface PassportSummary {
   uniqueBeersCount: number;
   uniqueBreweriesCount: number;
   checkinsCount: number;
+  categoryCounts: Record<ExperienceCategory, number>;
   topStyles: { style: BeerStyle; count: number }[];
 }
 

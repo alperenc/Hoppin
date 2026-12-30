@@ -1,0 +1,1 @@
+{"platforms":["apple","android"],"apple":{"modules":["HoppinHingeModule"],"podspecPath":["ios/HoppinHinge.podspec"]},"android":{"modules":["expo.modules.hoppinhinge.HoppinHingeModule"]}}

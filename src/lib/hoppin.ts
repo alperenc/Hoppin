@@ -1,6 +1,8 @@
-import { Beer, BeerStyle, Checkin, CityLocation, CityStamp, CityVisit, CityVisitor, CreateTrailInput, CreateTrailItemInput, Follow, FollowFeedItem, LocationHint, PassportSummary, Profile, CheckinScope, PrivacyLevel, Trail, TrailItem, UpdateTrailInput, Venue } from '@/src/types/hoppin';
-import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
-import { mapResolvedCheckinMediaUrls, resolveCheckinMediaUrlMap, resolveCheckinMediaUrls } from '@/src/lib/media';
+import { Beer, BeerStyle, Checkin, CityLocation, CityStamp, CityVisit, CityVisitor, CreateTrailInput, CreateTrailItemInput, Follow, FollowFeedItem, LocationHint, PassportSummary, Profile, CheckinScope, PrivacyLevel, Trail, TrailItem, UpdateTrailInput, Venue, ExperienceCategory, NonBeerCategory, TrailCategory } from '../types/hoppin';
+import { isSupabaseConfigured, supabase } from './supabase';
+import { beerExperience, experienceSummary, pizzaExperience, genericExperience, trailCategory, countsByCategory, EXPERIENCE_DEFINITIONS, EXPERIENCE_CATEGORIES, NON_BEER_CATEGORIES, experienceCapabilities, type ExperienceCapabilities } from './experiences';
+import { lookupWithDeadline } from './stampLocation';
+import { mapResolvedCheckinMediaUrls, resolveCheckinMediaUrlMap, resolveCheckinMediaUrls } from './media';
 
 type Id = string;
 
@@ -26,11 +28,7 @@ type DbBeerBarcodeClaim = {
   beer_id: string;
 };
 
-type CreateCheckinInput = {
-  beerName: string;
-  style: BeerStyle;
-  breweryName?: string;
-  barcode?: string;
+type CheckinLocationInput = {
   media?: string[];
   scope: CheckinScope;
   privacy: PrivacyLevel;
@@ -46,6 +44,11 @@ type CreateCheckinInput = {
   venueProvider?: Venue['provider'];
   venueExternalId?: string;
 };
+
+export type CreateCheckinInput = CheckinLocationInput & (
+  | { category?: 'beer'; beerName: string; style: BeerStyle; breweryName?: string; barcode?: string }
+  | { category: NonBeerCategory; experienceName: string; experienceDetail?: string }
+);
 
 type DbProfile = {
   id: string;
@@ -169,6 +172,10 @@ type DbProfileCheckinRow = {
   cities?: DbProfileCheckinCity[] | DbProfileCheckinCity | null;
   venues?: DbProfileCheckinVenue[] | DbProfileCheckinVenue | null;
   beers?: DbProfileCheckinBeer[] | DbProfileCheckinBeer | null;
+  experience_category?: NonBeerCategory;
+  experience_name?: string;
+  experience_detail?: string | null;
+
 };
 
 type DbSnapshotProfile = {
@@ -230,6 +237,7 @@ type DbTrailRow = {
   created_at: string;
   updated_at: string;
   profiles?: DbTrailProfile[] | DbTrailProfile | null;
+  experience_category?: TrailCategory | null;
 };
 
 type DbTrailItemCity = {
@@ -263,6 +271,9 @@ type DbTrailItemRow = {
   city_id: string | null;
   title: string | null;
   note: string | null;
+  experience_checkin_id?: string | null;
+  experience_category?: NonBeerCategory | null;
+  experience_detail?: string | null;
   checkin_beer_name: string | null;
   checkin_beer_style: BeerStyle | null;
   checkin_location_name: string | null;
@@ -274,7 +285,7 @@ type DbTrailItemRow = {
   venues?: DbTrailItemVenue[] | DbTrailItemVenue | null;
 };
 
-const trailSelect = `
+const legacyTrailSelect = `
   id,
   profile_id,
   title,
@@ -286,7 +297,7 @@ const trailSelect = `
   profiles(id,username,display_name,avatar_url,is_creator,created_at)
 `;
 
-const trailItemSelect = `
+const legacyTrailItemSelect = `
   id,
   trail_id,
   item_type,
@@ -307,6 +318,23 @@ const trailItemSelect = `
   venues(id,name,country,place_provider,provider_place_id,latitude,longitude,city:city_id(city,country))
 `;
 
+const trailSelectFor = (enabled: boolean) => enabled ? legacyTrailSelect + ',experience_category' : legacyTrailSelect;
+const trailItemSelectFor = (enabled: boolean) => enabled
+  ? legacyTrailItemSelect + ',experience_checkin_id,experience_category,experience_detail'
+  : legacyTrailItemSelect;
+
+const legacyCheckinSelect = `
+  id,profile_id,scope,privacy,checked_at,rating,note,photo_urls,
+  cities(city,country,latitude,longitude),
+  venues(id,name,country,place_provider,provider_place_id,latitude,longitude,city_id),
+  beers(id,name,style,abv,ibu,barcode,created_by,created_at,brewery_id)
+`;
+const experienceCheckinSelect = `
+  id,profile_id,scope,privacy,checked_at,rating,note,photo_urls,
+  experience_category,experience_name,experience_detail,
+  cities(city,country,latitude,longitude),
+  venues(id,name,country,place_provider,provider_place_id,latitude,longitude,city_id)
+`;
 const now = () => new Date().toISOString();
 
 const profilesSeed: Profile[] = [
@@ -377,11 +405,15 @@ const beersSeed: MockBeer[] = [
     createdAt: '2026-03-17T12:00:00Z',
     breweryName: 'Bridges & Co.',
   },
+  { id: 'beer_porter_1', name: 'Canal Night Porter', style: 'porter', abv: 5.4, ibu: 32,
+    createdBy: profilesSeed[0].id, brewery_id: null, created_at: '2026-05-12T17:00:00Z',
+    created_by: profilesSeed[0].id, createdAt: '2026-05-12T17:00:00Z', breweryName: 'Brick Lane Brewhouse' },
 ];
 
 const citiesSeed: CityLocation[] = [
   { city: 'Chicago', country: 'USA', lat: 41.8781, lng: -87.6298 },
   { city: 'Berlin', country: 'Germany', lat: 52.52, lng: 13.405 },
+  { city: 'Naples', country: 'Italy', lat: 40.8518, lng: 14.2681 },
 ];
 
 const venuesSeed: Venue[] = [
@@ -403,6 +435,10 @@ const venuesSeed: Venue[] = [
     lat: 52.495,
     lng: 13.377,
   },
+  { id: 'venue_berlin_2', name: 'Brick Lane Brewhouse', city: 'Berlin', country: 'Germany', provider: 'user', lat: 52.5217, lng: 13.419 },
+  { id: 'venue_berlin_3', name: 'Canal Cellar', city: 'Berlin', country: 'Germany', provider: 'user', lat: 52.50, lng: 13.438 },
+  { id: 'venue_naples_1', name: 'Via del Forno', city: 'Naples', country: 'Italy', provider: 'user', lat: 40.8492, lng: 14.2598 },
+  { id: 'venue_naples_2', name: 'Piazza Pizza', city: 'Naples', country: 'Italy', provider: 'user', lat: 40.854, lng: 14.267 },
 ];
 
 let profiles = [...profilesSeed];
@@ -415,7 +451,7 @@ let checkins: Checkin[] = [
   {
     id: 'checkin_1',
     profileId: profilesSeed[1].id,
-    beer: normalizeBeer(beersSeed[0]),
+    ...beerFields(normalizeBeer(beersSeed[0])),
     scope: 'venue',
     venue: venues[0],
     checkedAt: '2026-05-10T20:12:00Z',
@@ -427,7 +463,7 @@ let checkins: Checkin[] = [
   {
     id: 'checkin_2',
     profileId: profilesSeed[0].id,
-    beer: normalizeBeer(beersSeed[1]),
+    ...beerFields(normalizeBeer(beersSeed[1])),
     scope: 'city',
     city: cities[1],
     checkedAt: '2026-05-11T21:02:00Z',
@@ -436,6 +472,11 @@ let checkins: Checkin[] = [
     note: 'Late-night trip memory.',
     media: [],
   },
+  { id: 'checkin_3', profileId: profilesSeed[0].id, ...beerFields(normalizeBeer(beersSeed[3])), scope: 'venue', venue: venues[2], checkedAt: '2026-05-12T18:30:00Z', privacy: 'public', rating: 4, note: 'Bright and refreshing after a long walk.', media: [] },
+  { id: 'checkin_4', profileId: profilesSeed[0].id, ...beerFields(normalizeBeer(beersSeed[2])), scope: 'venue', venue: venues[3], checkedAt: '2026-05-12T20:30:00Z', privacy: 'private', rating: 4, note: 'A quiet canal-side stop.', media: [] },
+  { id: 'checkin_pizza_1', profileId: profilesSeed[0].id, experience: pizzaExperience('Margherita', 'Neapolitan'), scope: 'venue', venue: venues[4], checkedAt: '2026-06-10T12:30:00Z', privacy: 'public', rating: 5, note: 'Soft center and beautifully charred crust.', media: [] },
+  { id: 'checkin_pizza_2', profileId: profilesSeed[0].id, experience: pizzaExperience('Marinara', 'Wood-fired'), scope: 'venue', venue: venues[5], checkedAt: '2026-06-10T19:00:00Z', privacy: 'public', rating: 4, note: 'Simple tomato, garlic and oregano.', media: [] },
+  { id: 'checkin_pizza_3', profileId: profilesSeed[2].id, experience: pizzaExperience('Diavola', 'Neapolitan'), scope: 'city', city: cities[2], checkedAt: '2026-06-12T20:00:00Z', privacy: 'public', rating: 5, note: 'Spicy and crisp around the edges.', media: [] },
 ];
 
 let trails: Trail[] = [
@@ -443,7 +484,8 @@ let trails: Trail[] = [
     id: 'trail_1',
     profileId: profilesSeed[0].id,
     title: 'Berlin dark beers',
-    description: 'A short saved route from passport stamps.',
+    category: 'beer',
+    description: 'A walk through Berlin with stops to savor, plus a place to revisit.',
     privacy: 'public',
     coverImage: undefined,
     createdAt: '2026-05-11T22:00:00Z',
@@ -460,13 +502,95 @@ let trails: Trail[] = [
         checkin: checkins[1],
         createdAt: '2026-05-11T22:00:00Z',
       },
+      { id: 'trail_item_2', trailId: 'trail_1', kind: 'checkin', position: 1, checkinId: 'checkin_3', checkin: checkins[2], createdAt: '2026-05-12T19:00:00Z' },
+      { id: 'trail_item_3', trailId: 'trail_1', kind: 'place', position: 2, title: 'Kreuzberg Taproom', venue: venues[1], createdAt: '2026-05-12T21:00:00Z' },
     ],
-    itemCount: 1,
+    itemCount: 3,
+  },
+  {
+    id: 'trail_pizza_1', profileId: profilesSeed[0].id, title: 'A slice of Naples', category: 'pizza',
+    description: 'A lunchtime Margherita, a sunset Marinara, and another stop for next time.',
+    privacy: 'public', createdAt: '2026-06-10T20:00:00Z', updatedAt: '2026-06-10T20:00:00Z',
+    owner: profilesSeed[0], author: profilesSeed[0],
+    items: [
+      { id: 'trail_pizza_item_1', trailId: 'trail_pizza_1', kind: 'checkin', position: 0, checkinId: 'checkin_pizza_1', checkin: checkins[4], createdAt: '2026-06-10T20:00:00Z' },
+      { id: 'trail_pizza_item_2', trailId: 'trail_pizza_1', kind: 'checkin', position: 1, checkinId: 'checkin_pizza_2', checkin: checkins[5], createdAt: '2026-06-10T20:00:00Z' },
+      { id: 'trail_pizza_item_3', trailId: 'trail_pizza_1', kind: 'place', position: 2, title: 'Old town bakery', city: cities[2], createdAt: '2026-06-10T20:00:00Z' },
+    ], itemCount: 3,
+  },
+  {
+    id: 'trail_pizza_public', profileId: profilesSeed[2].id, title: 'Naples pizza discoveries', category: 'pizza',
+    description: 'A fellow explorer’s next pizza adventure.', privacy: 'public',
+    createdAt: '2026-06-12T21:00:00Z', updatedAt: '2026-06-12T21:00:00Z',
+    owner: profilesSeed[2], author: profilesSeed[2],
+    items: [{ id: 'trail_pizza_public_1', trailId: 'trail_pizza_public', kind: 'checkin', position: 0, checkinId: 'checkin_pizza_3', checkin: checkins[6], createdAt: '2026-06-12T21:00:00Z' }], itemCount: 1,
   },
 ];
 
+// Offline-only illustrative trails. No user records or production data are seeded.
+const exampleTrails: Array<{category: NonBeerCategory;title:string;city:CityLocation;stops:[string,string][]}> = [
+  {category:'wine',title:'An afternoon in Porto',city:{city:'Porto',country:'Portugal',lat:41.1579,lng:-8.6291},stops:[['Tawny port','Fortified'],['Vinho Verde','White']]},
+  {category:'cocktail',title:'Aperitivo in Milan',city:{city:'Milan',country:'Italy',lat:45.4642,lng:9.1900},stops:[['Negroni','Classic'],['Americano','Spritz']]},
+  {category:'whiskey',title:'Edinburgh whisky discoveries',city:{city:'Edinburgh',country:'United Kingdom',lat:55.9533,lng:-3.1883},stops:[['Speyside single malt','Scotch'],['Islay single malt','Scotch']]},
+  {category:'burger',title:'New York burger crawl',city:{city:'New York',country:'USA',lat:40.7128,lng:-74.0060},stops:[['Double smash','Smash'],['Classic cheeseburger','Cheeseburger']]},
+  {category:'hot_dog',title:'Chicago dog trail',city:citiesSeed[0],stops:[['Chicago dog','Chicago'],['Chili dog','Chili dog']]},
+  {category:'coffee',title:'Istanbul coffee breaks',city:{city:'Istanbul',country:'Türkiye',lat:41.0082,lng:28.9784},stops:[['Turkish coffee','Turkish coffee'],['Flat white','Latte']]},
+  {category:'taco',title:'Tacos of Mexico City',city:{city:'Mexico City',country:'Mexico',lat:19.4326,lng:-99.1332},stops:[['Al pastor','Al pastor'],['Birria','Birria']]},
+  {category:'ice_cream',title:'Gelato in Florence',city:{city:'Florence',country:'Italy',lat:43.7696,lng:11.2558},stops:[['Pistachio','Gelato'],['Lemon sorbet','Sorbet']]},
+  {category:'bakery',title:'Paris bakery mornings',city:{city:'Paris',country:'France',lat:48.8566,lng:2.3522},stops:[['Butter croissant','Croissant'],['Pain au chocolat','Pastry']]},
+];
+for (const [index, example] of exampleTrails.entries()) {
+  const author=profilesSeed[2], id='trail_example_'+example.category;
+  const createdAt=`2026-06-${String(13+index).padStart(2,'0')}T12:00:00Z`;
+  if(!cities.some(city=>city.city===example.city.city&&city.country===example.city.country)) cities.push(example.city);
+  const stamps=example.stops.map(([name,detail],position):Checkin=>({
+    id:`${id}_stamp_${position}`,profileId:author.id,experience:genericExperience(example.category,name,detail),
+    scope:'city',city:example.city,checkedAt:createdAt,privacy:'public',media:[],
+  }));
+  checkins.push(...stamps);
+  const items:TrailItem[]=stamps.map((checkin,position)=>({
+    id:`${id}_item_${position}`,trailId:id,kind:'checkin',position,checkinId:checkin.id,checkin,
+    experience:experienceSummary(checkin.experience),createdAt,
+  }));
+  items.push({id:id+'_planned',trailId:id,kind:'place',position:2,title:`Another ${EXPERIENCE_DEFINITIONS[example.category].trailName} stop`,city:example.city,createdAt});
+  trails.push({id,profileId:author.id,title:example.title,category:example.category,
+    description:'Illustrative sample trail with two stamps and a planned stop.',privacy:'public',owner:author,author,
+    createdAt,updatedAt:createdAt,items,itemCount:items.length});
+}
+
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const useSupabase = () => isSupabaseConfigured;
+let capabilityCache: { expires: number; promise: Promise<ExperienceCapabilities> } | undefined;
+const missingCapability = (error: { code?: string }) => error.code === 'PGRST202' || error.code === '42883';
+
+/** A negotiated category list, not a guess from the app version. Older
+ * schemas still support beer; v1 enables pizza only. */
+async function serverExperienceCapabilities(): Promise<ExperienceCapabilities> {
+  if (capabilityCache && capabilityCache.expires > Date.now()) return capabilityCache.promise;
+  const promise = (async () => {
+    const v2 = await supabase.rpc('hoppin_experience_categories');
+    if (!v2.error) {
+      if (!Array.isArray(v2.data)) throw new Error('Unexpected experience capabilities response.');
+      return experienceCapabilities(v2.data);
+    }
+    if (!missingCapability(v2.error)) throw new Error(v2.error.message);
+    const v1 = await supabase.rpc('hoppin_experience_capabilities');
+    if (v1.error) {
+      if (missingCapability(v1.error)) return experienceCapabilities();
+      throw new Error(v1.error.message);
+    }
+    return experienceCapabilities(v1.data === true ? ['pizza'] : []);
+  })();
+  capabilityCache = { expires: Date.now() + 30_000, promise };
+  try { return await promise; } catch (error) { capabilityCache = undefined; throw error; }
+}
+async function serverSupportsExperiences(): Promise<boolean> {
+  const supported = await serverExperienceCapabilities();
+  return NON_BEER_CATEGORIES.some(category => supported[category]);
+}
+export async function getExperienceCapabilities(): Promise<ExperienceCapabilities> {
+  return !(await canUseSupabaseBackend()) ? experienceCapabilities(EXPERIENCE_CATEGORIES) : serverExperienceCapabilities();
+}
 
 export const CURRENT_USER_ID = profilesSeed[0].id;
 
@@ -594,6 +718,10 @@ function normalizeBeer(beer: MockBeer) {
   };
 }
 
+function beerFields(beer: Beer) {
+  return { beer, experience: beerExperience(beer) };
+}
+
 function normalizeRating(rawRating?: number): number | undefined {
   if (typeof rawRating !== 'number' || Number.isNaN(rawRating)) return undefined;
   const rounded = Math.round(rawRating);
@@ -625,20 +753,23 @@ function toTrailProfile(row?: DbTrailProfile[] | DbTrailProfile | null): Profile
   return profile ? toProfile(profile) : undefined;
 }
 
-function cloneTrail(trail: Trail): Trail {
+function cloneTrail(trail: Trail, viewerId: Id = trail.profileId): Trail {
   const author = profiles.find((profile) => profile.id === trail.profileId) ?? trail.author;
   const items = trail.items
-    .map((item) => ({
-      ...item,
-      checkin: item.checkinId ? checkins.find((checkin) => checkin.id === item.checkinId) : item.checkin,
-    }))
+    .map((item) => {
+      const stamp = item.checkinId ? checkins.find(checkin => checkin.id === item.checkinId) : item.checkin;
+      const visible = stamp && (stamp.profileId === viewerId || stamp.privacy === 'public' ||
+        (stamp.privacy === 'followers' && follows.some(follow => follow.followerId === viewerId && follow.followingId === stamp.profileId)));
+      return { ...item, checkin: visible ? stamp : undefined, experience: stamp ? experienceSummary(stamp.experience) : item.experience, title: item.title ?? stamp?.experience.name };
+    })
     .sort((a, b) => a.position - b.position);
 
   return {
     ...trail,
     owner: author,
     author,
-    items,
+    items: items.map(item => ({ ...item, experience: item.checkin ? experienceSummary(item.checkin.experience) : item.experience })),
+    category: trailCategory(items, trail.category),
     itemCount: items.length,
   };
 }
@@ -666,6 +797,7 @@ function mapDbTrail(row: DbTrailRow, items: TrailItem[] = []): Trail {
     updatedAt: row.updated_at,
     owner: toTrailProfile(row.profiles),
     author: toTrailProfile(row.profiles),
+    category: trailCategory(sortedItems, row.experience_category ?? undefined),
     items: sortedItems,
     itemCount: sortedItems.length,
   };
@@ -704,13 +836,19 @@ function mapDbTrailItem(row: DbTrailItemRow, checkinsById: Map<string, Checkin>)
       }
     : undefined;
 
+  const stampId = row.experience_checkin_id ?? row.checkin_id;
+  const stamp = stampId ? checkinsById.get(stampId) : undefined;
+  const experience = stamp ? experienceSummary(stamp.experience) : row.experience_category && row.title
+    ? { category: row.experience_category, name: row.title, detail: row.experience_detail ?? undefined }
+    : row.checkin_beer_name ? { category: 'beer' as const, name: row.checkin_beer_name, detail: row.checkin_beer_style ?? undefined } : undefined;
   return {
     id: row.id,
     trailId: row.trail_id,
-    kind: row.item_type,
+    kind: row.experience_checkin_id ? 'checkin' : row.item_type,
     position: toInt(row.position) ?? 0,
-    checkinId: row.checkin_id ?? undefined,
-    checkin: row.checkin_id ? checkinsById.get(row.checkin_id) : undefined,
+    checkinId: stampId ?? undefined,
+    checkin: stamp,
+    experience,
     venue,
     city: city ?? snapshotCity,
     title: row.title ?? row.checkin_beer_name ?? row.checkin_location_name ?? undefined,
@@ -746,7 +884,7 @@ function mapDbFollowFeed(row: DbFollowFeedRow, media: string[] = row.photo_urls 
     checkin: {
       id: row.checkin_id,
       profileId: row.profile_id,
-      beer: {
+      ...beerFields({
         id: row.beer_id,
         name: row.beer_name,
         style: row.beer_style,
@@ -755,7 +893,7 @@ function mapDbFollowFeed(row: DbFollowFeedRow, media: string[] = row.photo_urls 
         brewery: row.beer_brewery ? { id: row.beer_brewery.id, name: row.beer_brewery.name } : undefined,
         createdBy: row.profile_id,
         createdAt: row.checked_at,
-      },
+      }),
       scope: row.scope,
       city: row.scope === 'city' ? location : undefined,
       venue:
@@ -797,7 +935,9 @@ function mapDbProfileCheckin(
   return {
     id: row.id,
     profileId: row.profile_id,
-    beer: {
+    ...(row.experience_category
+      ? { experience: genericExperience(row.experience_category, row.experience_name ?? '', row.experience_detail ?? undefined) }
+      : beerFields({
       id: beers?.id ?? '',
       name: beers?.name ?? 'Unknown beer',
       style: beers?.style ?? 'other',
@@ -807,7 +947,7 @@ function mapDbProfileCheckin(
       createdBy: beers?.created_by ?? '',
       createdAt: beers?.created_at ?? now(),
       barcode: beers?.barcode ?? undefined,
-    },
+    })),
     scope: row.scope,
     city:
       row.scope === 'city'
@@ -900,7 +1040,7 @@ function scoreFeedItem(item: FollowFeedItem, context: FeedScoringContext): numbe
     score += 30;
   }
 
-  if (context.preferredStyles.has(item.checkin.beer.style)) {
+  if (item.checkin.beer && context.preferredStyles.has(item.checkin.beer.style)) {
     score += 12;
   }
 
@@ -918,6 +1058,7 @@ function mapDbPassportSummary(row?: { checkins_count: number | string | null; ci
     countriesCount: toInt(row?.countries_count) ?? 0,
     uniqueBeersCount: toInt(row?.unique_beers_count) ?? 0,
     uniqueBreweriesCount: toInt(row?.unique_breweries_count) ?? 0,
+    categoryCounts: { ...countsByCategory([]), beer: toInt(row?.checkins_count) ?? 0 },
     topStyles: [],
   };
 }
@@ -1658,97 +1799,46 @@ export async function getFollowers(profileId?: Id): Promise<Profile[]> {
   return getProfilesFromSupabase(followerIds);
 }
 
-export async function listCityTrips(profileId?: Id): Promise<CityVisit[]> {
+export async function listCityTrips(profileId?: Id, category?: ExperienceCategory): Promise<CityVisit[]> {
   const resolvedProfileId = await resolveProfileId(profileId);
-
   const visits = new Map<string, CityVisit>();
-
-  if (!(await canUseSupabaseBackend())) {
-    const personalCheckins = checkins
-      .filter((checkin) => checkin.profileId === resolvedProfileId)
-      .sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
-
-    for (const checkin of personalCheckins) {
-      const city = checkin.city ?? {
-        city: checkin.venue?.city ?? 'Unknown',
-        country: checkin.venue?.country ?? 'Unknown',
-        lat: 0,
-        lng: 0,
-      };
-      if (!city.city || !city.country) continue;
-
-      const key = cityStampKey(city);
-      const existing = visits.get(key);
-      if (!existing) {
-        visits.set(key, {
-          city: city.city,
-          country: city.country,
-          firstVisitedAt: checkin.checkedAt,
-          lastVisitedAt: checkin.checkedAt,
-          checkinCount: 1,
-        });
-        continue;
-      }
-
-      existing.checkinCount += 1;
-      if (checkin.checkedAt > existing.lastVisitedAt) {
-        existing.lastVisitedAt = checkin.checkedAt;
-      }
-      if (checkin.checkedAt < existing.firstVisitedAt) {
-        existing.firstVisitedAt = checkin.checkedAt;
-      }
-    }
-
-    return [...visits.values()].sort((a, b) => b.lastVisitedAt.localeCompare(a.lastVisitedAt));
-  }
-
-  const { data, error } = await supabase
-    .from('checkins')
-    .select(
-      `
-      scope,
-      checked_at,
-      cities(city,country),
-      venues(city_id,city:city_id(city,country))
-    `
-    )
-    .eq('profile_id', resolvedProfileId)
-    .order('checked_at', { ascending: false });
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  for (const row of (data ?? []) as DbCitySnapshotRow[]) {
-    const city = snapshotCityFromRaw(row.scope, row.cities, row.venues);
-    if (!city?.city || !city.country) {
-      continue;
-    }
-
-    const key = cityStampKey(city);
+  function addVisit(city: { city: string; country: string }, timestamp: string) {
+    if (!city.city || !city.country) return;
+    const key = cityStampKey({ ...city, lat: 0, lng: 0 });
     const existing = visits.get(key);
-    const timestamp = row.checked_at;
     if (!existing) {
-      visits.set(key, {
-        city: city.city,
-        country: city.country,
-        firstVisitedAt: timestamp,
-        lastVisitedAt: timestamp,
-        checkinCount: 1,
-      });
-      continue;
+      visits.set(key, { ...city, firstVisitedAt: timestamp, lastVisitedAt: timestamp, checkinCount: 1 });
+      return;
     }
-
-    existing.checkinCount += 1;
-    if (timestamp > existing.lastVisitedAt) {
-      existing.lastVisitedAt = timestamp;
+    existing.checkinCount++;
+    if (timestamp > existing.lastVisitedAt) existing.lastVisitedAt = timestamp;
+    if (timestamp < existing.firstVisitedAt) existing.firstVisitedAt = timestamp;
+  }
+  if (!(await canUseSupabaseBackend())) {
+    const stamps = checkins.filter(c => c.profileId === resolvedProfileId && (!category || c.experience.category === category));
+    for (const checkin of stamps) {
+      const city = checkin.city ?? checkin.venue;
+      if (city) addVisit(city, checkin.checkedAt);
     }
-    if (timestamp < existing.firstVisitedAt) {
-      existing.firstVisitedAt = timestamp;
+  } else {
+    const read = (table: 'checkins' | 'experience_checkins') => {
+      let query = supabase.from(table).select('scope,checked_at,cities(city,country),venues(city_id,city:city_id(city,country))').eq('profile_id', resolvedProfileId);
+      if (table === 'experience_checkins' && category) query = query.eq('experience_category', category);
+      return query.order('checked_at', { ascending: false });
+    };
+    const results = await Promise.all([
+      ...((!category || category === 'beer') ? [read('checkins')] : []),
+      ...(category !== 'beer' && (category ? (await serverExperienceCapabilities())[category] : await serverSupportsExperiences()) ? [read('experience_checkins')] : []),
+    ]);
+    for (const result of results) {
+      if (result.error) throw new Error(result.error.message);
+      for (const row of (result.data ?? []) as DbCitySnapshotRow[]) {
+        const city = snapshotCityFromRaw(row.scope, row.cities, row.venues);
+        if (city) addVisit(city, row.checked_at);
+      }
     }
   }
-
-  return [...visits.values()].sort((a, b) => b.lastVisitedAt.localeCompare(a.lastVisitedAt));
+  return [...visits.values()].sort((a,b) => b.lastVisitedAt.localeCompare(a.lastVisitedAt));
 }
 
 export async function listPublicCityVisitors(city: string, country: string, excludeProfileId?: Id): Promise<CityVisitor[]> {
@@ -1782,26 +1872,11 @@ export async function listPublicCityVisitors(city: string, country: string, excl
     return [...visitors.values()];
   }
 
-  const { data, error } = await supabase
-    .from('checkins')
-    .select(
-      `
-      profile_id,
-      checked_at,
-      scope,
-      cities(city,country),
-      venues(city_id,city:city_id(city,country)),
-      profiles(id,username,display_name,avatar_url,is_creator,created_at)
-      `
-    )
-    .eq('privacy', 'public')
-    .order('checked_at', { ascending: false });
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const rows = (data ?? []) as DbCitySnapshotRow[];
+  const select = `profile_id,checked_at,scope,cities(city,country),venues(city_id,city:city_id(city,country)),profiles(id,username,display_name,avatar_url,is_creator,created_at)`;
+  const read = (table: 'checkins' | 'experience_checkins') => supabase.from(table).select(select).eq('privacy', 'public').order('checked_at', { ascending: false });
+  const results = await Promise.all([read('checkins'), ...(await serverSupportsExperiences() ? [read('experience_checkins')] : [])]);
+  for (const result of results) if (result.error) throw new Error(result.error.message);
+  const rows = results.flatMap(result => (result.data ?? []) as DbCitySnapshotRow[]);
   const visitorRows = new Map<string, Profile>();
 
   for (const row of rows) {
@@ -1829,44 +1904,28 @@ export async function listPublicProfileCheckins(profileId: Id): Promise<Checkin[
   return listProfileCheckins(profileId, { publicOnly: true });
 }
 
-export async function listProfileCheckins(profileId: Id, options: { publicOnly?: boolean } = {}): Promise<Checkin[]> {
+export async function listProfileCheckins(profileId: Id, options: { publicOnly?: boolean; category?: ExperienceCategory } = {}): Promise<Checkin[]> {
   const resolvedProfileId = await resolveProfileId(profileId);
 
   if (!(await canUseSupabaseBackend())) {
     return checkins
-      .filter((checkin) => checkin.profileId === resolvedProfileId && (!options.publicOnly || checkin.privacy === 'public'))
+      .filter((checkin) => checkin.profileId === resolvedProfileId && (!options.publicOnly || checkin.privacy === 'public') && (!options.category || checkin.experience.category === options.category))
       .sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
   }
 
-  let query = supabase
-    .from('checkins')
-    .select(
-      `
-      id,
-      profile_id,
-      scope,
-      privacy,
-      checked_at,
-      rating,
-      note,
-      photo_urls,
-      cities(city,country,latitude,longitude),
-      venues(id,name,country,place_provider,provider_place_id,latitude,longitude,city_id),
-      beers(id,name,style,abv,ibu,barcode,created_by,created_at,brewery_id)
-      `
-    )
-    .eq('profile_id', resolvedProfileId)
-    .order('checked_at', { ascending: false });
-
-  if (options.publicOnly) {
-    query = query.eq('privacy', 'public');
-  }
-
-  const { data, error } = await query;
-
-  if (error) throw new Error(error.message);
-
-  return mapDbProfileCheckinRows((data ?? []) as DbProfileCheckinRow[]);
+  const read = (table: 'checkins' | 'experience_checkins', select: string) => {
+    let query = supabase.from(table).select(select).eq('profile_id', resolvedProfileId);
+    if (options.publicOnly) query = query.eq('privacy', 'public');
+    if (table === 'experience_checkins' && options.category) query = query.eq('experience_category', options.category);
+    return query.order('checked_at', { ascending: false });
+  };
+  const results = await Promise.all([
+    ...((!options.category || options.category === 'beer') ? [read('checkins', legacyCheckinSelect)] : []),
+    ...(options.category !== 'beer' && (options.category ? (await serverExperienceCapabilities())[options.category] : await serverSupportsExperiences()) ? [read('experience_checkins', experienceCheckinSelect)] : []),
+  ]);
+  for (const result of results) if (result.error) throw new Error(result.error.message);
+  const rows = results.flatMap(result => (result.data ?? []) as unknown as DbProfileCheckinRow[]);
+  return (await mapDbProfileCheckinRows(rows)).filter(stamp => !options.category || stamp.experience.category === options.category).sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
 }
 
 async function listCheckinsByIds(ids: Id[]): Promise<Checkin[]> {
@@ -1877,28 +1936,12 @@ async function listCheckinsByIds(ids: Id[]): Promise<Checkin[]> {
     return checkins.filter((checkin) => uniqueIds.includes(checkin.id));
   }
 
-  const { data, error } = await supabase
-    .from('checkins')
-    .select(
-      `
-      id,
-      profile_id,
-      scope,
-      privacy,
-      checked_at,
-      rating,
-      note,
-      photo_urls,
-      cities(city,country,latitude,longitude),
-      venues(id,name,country,place_provider,provider_place_id,latitude,longitude,city_id),
-      beers(id,name,style,abv,ibu,barcode,created_by,created_at,brewery_id)
-      `
-    )
-    .in('id', uniqueIds);
-
-  if (error) throw new Error(error.message);
-
-  return mapDbProfileCheckinRows((data ?? []) as DbProfileCheckinRow[]);
+  const results = await Promise.all([
+    supabase.from('checkins').select(legacyCheckinSelect).in('id', uniqueIds),
+    ...(await serverSupportsExperiences() ? [supabase.from('experience_checkins').select(experienceCheckinSelect).in('id', uniqueIds)] : []),
+  ]);
+  for (const result of results) if (result.error) throw new Error(result.error.message);
+  return mapDbProfileCheckinRows(results.flatMap(result => (result.data ?? []) as unknown as DbProfileCheckinRow[]));
 }
 
 async function mapDbProfileCheckinRows(rows: DbProfileCheckinRow[]): Promise<Checkin[]> {
@@ -1987,6 +2030,7 @@ function trailItemFromInput(trail: Trail, input: CreateTrailItemInput): TrailIte
       position,
       checkinId: checkin.id,
       checkin,
+      experience: experienceSummary(checkin.experience),
       note: input.note?.trim() || undefined,
       createdAt: now(),
     };
@@ -2011,16 +2055,17 @@ async function listTrailItemsByTrailIds(trailIds: Id[]): Promise<Map<Id, TrailIt
   const uniqueTrailIds = Array.from(new Set(trailIds.filter(Boolean)));
   if (!uniqueTrailIds.length) return byTrail;
 
+  const supports = await serverSupportsExperiences();
   const { data, error } = await supabase
     .from('trail_items')
-    .select(trailItemSelect)
+    .select(trailItemSelectFor(supports))
     .in('trail_id', uniqueTrailIds)
     .order('position', { ascending: true });
 
   if (error) throw new Error(error.message);
 
-  const rows = (data ?? []) as DbTrailItemRow[];
-  const trailCheckins = await listCheckinsByIds(rows.map((row) => row.checkin_id).filter((id): id is string => Boolean(id)));
+  const rows = (data ?? []) as unknown as DbTrailItemRow[];
+  const trailCheckins = await listCheckinsByIds(rows.map((row) => row.experience_checkin_id ?? row.checkin_id).filter((id): id is string => Boolean(id)));
   const checkinsById = new Map(trailCheckins.map((checkin) => [checkin.id, checkin]));
 
   for (const row of rows) {
@@ -2053,6 +2098,9 @@ async function buildDbTrailItemPayload(trail: Trail, input: CreateTrailItemInput
   checkin_city: string | null;
   checkin_country: string | null;
   checkin_checked_at: string | null;
+  experience_checkin_id?: string;
+  experience_category?: NonBeerCategory;
+  experience_detail?: string | null;
 }> {
   const position = nextTrailItemPosition(trail, input.position);
 
@@ -2068,17 +2116,21 @@ async function buildDbTrailItemPayload(trail: Trail, input: CreateTrailItemInput
         }
       : undefined);
 
+    const category = matchingCheckin.experience.category;
+    const nonBeer = category !== 'beer';
+    if (nonBeer && !(await serverExperienceCapabilities())[category]) throw new Error('This trail category requires the updated server.');
     return {
       trail_id: trail.id,
       position,
-      item_type: 'checkin',
-      checkin_id: input.checkinId,
+      item_type: nonBeer ? 'place' : 'checkin',
+      checkin_id: nonBeer ? null : input.checkinId,
       venue_id: null,
       city_id: null,
-      title: null,
+      title: nonBeer ? matchingCheckin.experience.name : null,
+      ...(nonBeer ? { experience_checkin_id: input.checkinId, experience_category: category, experience_detail: matchingCheckin.experience.detail ?? null } : {}),
       note: input.note?.trim() || null,
-      checkin_beer_name: matchingCheckin.beer.name,
-      checkin_beer_style: matchingCheckin.beer.style,
+      checkin_beer_name: matchingCheckin.beer?.name ?? null,
+      checkin_beer_style: matchingCheckin.beer?.style ?? null,
       checkin_location_name: matchingCheckin.venue?.name ?? null,
       checkin_city: checkinCity?.city ?? null,
       checkin_country: checkinCity?.country ?? null,
@@ -2139,23 +2191,24 @@ export async function listMyTrails(profileId?: Id): Promise<Trail[]> {
   if (!(await canUseSupabaseBackend())) {
     return trails
       .filter((trail) => trail.profileId === resolvedProfileId)
-      .map(cloneTrail)
+      .map(trail => cloneTrail(trail, resolvedProfileId))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   const { data, error } = await supabase
     .from('trails')
-    .select(trailSelect)
+    .select(trailSelectFor(await serverSupportsExperiences()))
     .eq('profile_id', resolvedProfileId)
     .order('updated_at', { ascending: false });
 
   if (error) throw new Error(error.message);
-  return mapDbTrailsWithItems((data ?? []) as DbTrailRow[]);
+  return mapDbTrailsWithItems((data ?? []) as unknown as DbTrailRow[]);
 }
 
 type DiscoverTrailOptions = {
   privacy?: 'public' | 'visible';
   limit?: number;
+  category?: ExperienceCategory;
 };
 
 export async function listDiscoverTrails(viewerId?: Id, options: DiscoverTrailOptions = {}): Promise<Trail[]> {
@@ -2170,24 +2223,28 @@ export async function listDiscoverTrails(viewerId?: Id, options: DiscoverTrailOp
         if (!canViewTrail(trail, resolvedViewerId)) return false;
         return privacy === 'public' ? trail.privacy === 'public' : trail.privacy !== 'private';
       })
-      .map(cloneTrail)
+      .map(trail => cloneTrail(trail, resolvedViewerId))
+      .filter(trail => !options.category || trail.category === options.category || trail.category === 'mixed' && trail.items.some(item=>item.experience?.category === options.category || item.checkin?.experience.category === options.category))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, limit);
   }
 
+  const supports=await serverSupportsExperiences();
+  if(options.category && options.category !== 'beer' && !(await serverExperienceCapabilities())[options.category]) return [];
   let query = supabase
     .from('trails')
-    .select(trailSelect)
+    .select(trailSelectFor(supports))
     .neq('profile_id', resolvedViewerId)
     .order('updated_at', { ascending: false })
-    .limit(limit);
+    .limit(options.category ? Math.max(limit, 50) : limit);
 
   query = privacy === 'public' ? query.eq('privacy', 'public') : query.neq('privacy', 'private');
+  if (options.category && supports) query=query.or(`experience_category.eq.${options.category},experience_category.eq.mixed,experience_category.is.null`);
 
   const { data, error } = await query;
 
   if (error) throw new Error(error.message);
-  return mapDbTrailsWithItems((data ?? []) as DbTrailRow[]);
+  return (await mapDbTrailsWithItems((data ?? []) as unknown as DbTrailRow[])).filter(trail => !options.category || trail.category === options.category || trail.category === 'mixed' && trail.items.some(item=>item.experience?.category === options.category || item.checkin?.experience.category === options.category)).slice(0, limit);
 }
 
 export async function listProfileTrails(profileId: Id, viewerId?: Id): Promise<Trail[]> {
@@ -2197,18 +2254,18 @@ export async function listProfileTrails(profileId: Id, viewerId?: Id): Promise<T
   if (!(await canUseSupabaseBackend())) {
     return trails
       .filter((trail) => trail.profileId === resolvedProfileId && canViewTrail(trail, resolvedViewerId))
-      .map(cloneTrail)
+      .map(trail => cloneTrail(trail, resolvedViewerId))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   const { data, error } = await supabase
     .from('trails')
-    .select(trailSelect)
+    .select(trailSelectFor(await serverSupportsExperiences()))
     .eq('profile_id', resolvedProfileId)
     .order('updated_at', { ascending: false });
 
   if (error) throw new Error(error.message);
-  return mapDbTrailsWithItems((data ?? []) as DbTrailRow[]);
+  return mapDbTrailsWithItems((data ?? []) as unknown as DbTrailRow[]);
 }
 
 export async function getTrail(trailId: Id, viewerId?: Id): Promise<Trail | null> {
@@ -2217,12 +2274,12 @@ export async function getTrail(trailId: Id, viewerId?: Id): Promise<Trail | null
   if (!(await canUseSupabaseBackend())) {
     const trail = trails.find((candidate) => candidate.id === trailId);
     if (!trail || !canViewTrail(trail, resolvedViewerId)) return null;
-    return cloneTrail(trail);
+    return cloneTrail(trail, resolvedViewerId);
   }
 
   const { data, error } = await supabase
     .from('trails')
-    .select(trailSelect)
+    .select(trailSelectFor(await serverSupportsExperiences()))
     .eq('id', trailId)
     .maybeSingle();
 
@@ -2231,7 +2288,7 @@ export async function getTrail(trailId: Id, viewerId?: Id): Promise<Trail | null
     throw new Error(error.message);
   }
   if (!data) return null;
-  const [trail] = await mapDbTrailsWithItems([data as DbTrailRow]);
+  const [trail] = await mapDbTrailsWithItems([data as unknown as DbTrailRow]);
   return trail ?? null;
 }
 
@@ -2247,6 +2304,7 @@ export async function createTrail(input: CreateTrailInput): Promise<Trail> {
       id: `trail_${Date.now()}`,
       profileId,
       title,
+      category: input.category,
       description,
       privacy,
       coverImage,
@@ -2263,21 +2321,24 @@ export async function createTrail(input: CreateTrailInput): Promise<Trail> {
     return cloneTrail(trail);
   }
 
+  const supports = await serverSupportsExperiences();
+  if (input.category && input.category !== 'beer' && (input.category === 'mixed' ? !supports : !(await serverExperienceCapabilities())[input.category])) throw new Error('Additional trail categories require the updated server.');
   const { data, error } = await supabase
     .from('trails')
     .insert({
       profile_id: profileId,
       title,
+      ...(supports ? { experience_category: input.category ?? null } : {}),
       description: description ?? null,
       privacy,
       cover_image: coverImage ?? null,
     })
-    .select(trailSelect)
+    .select(trailSelectFor(await serverSupportsExperiences()))
     .single();
 
   if (error) throw new Error(error.message);
 
-  let trail = mapDbTrail(data as DbTrailRow);
+  let trail = mapDbTrail(data as unknown as DbTrailRow);
   try {
     const initialItems = input.items ?? [];
     if (initialItems.length) {
@@ -2296,7 +2357,13 @@ export async function createTrail(input: CreateTrailInput): Promise<Trail> {
       if (itemsError) throw new Error(itemsError.message);
       await supabase.from('trails').update({ updated_at: now() }).eq('id', trail.id);
       const refreshed = await getTrail(trail.id, profileId);
-      if (refreshed) trail = refreshed;
+      if (refreshed) {
+        if(supports && refreshed.category) {
+          const updated=await supabase.from('trails').update({experience_category:refreshed.category}).eq('id',trail.id);
+          if(updated.error) throw new Error(updated.error.message);
+        }
+        trail = refreshed;
+      }
     }
   } catch (error) {
     await supabase.from('trails').delete().eq('id', trail.id);
@@ -2316,6 +2383,7 @@ export async function updateTrail(trailId: Id, input: UpdateTrailInput): Promise
     const nextTrail: Trail = {
       ...existing,
       title: input.title !== undefined ? normalizeTrailTitle(input.title) : existing.title,
+      category: input.category ?? existing.category,
       description: input.description === null ? undefined : input.description?.trim() || existing.description,
       privacy: input.privacy ?? existing.privacy,
       coverImage: input.coverImage === null ? undefined : input.coverImage?.trim() || existing.coverImage,
@@ -2330,7 +2398,12 @@ export async function updateTrail(trailId: Id, input: UpdateTrailInput): Promise
     description?: string | null;
     privacy?: PrivacyLevel;
     cover_image?: string | null;
+    experience_category?: TrailCategory;
   } = {};
+  if (input.category !== undefined) {
+    if (await serverSupportsExperiences() && (input.category === 'mixed' || (await serverExperienceCapabilities())[input.category])) payload.experience_category = input.category;
+    else if (input.category !== 'beer') throw new Error('Additional trail categories require the updated server.');
+  }
   if (input.title !== undefined) payload.title = normalizeTrailTitle(input.title);
   if (input.description !== undefined) payload.description = input.description?.trim() || null;
   if (input.privacy !== undefined) payload.privacy = input.privacy;
@@ -2340,11 +2413,11 @@ export async function updateTrail(trailId: Id, input: UpdateTrailInput): Promise
     .from('trails')
     .update(payload)
     .eq('id', trailId)
-    .select(trailSelect)
+    .select(trailSelectFor(await serverSupportsExperiences()))
     .single();
 
   if (error) throw new Error(error.message);
-  const [trail] = await mapDbTrailsWithItems([data as DbTrailRow]);
+  const [trail] = await mapDbTrailsWithItems([data as unknown as DbTrailRow]);
   return trail;
 }
 
@@ -2384,13 +2457,17 @@ export async function addTrailItem(trailId: Id, input: CreateTrailItemInput): Pr
   const { data, error } = await supabase
     .from('trail_items')
     .insert(payload)
-    .select(trailItemSelect)
+    .select(trailItemSelectFor(await serverSupportsExperiences()))
     .single();
   if (error) throw new Error(error.message);
 
-  await supabase.from('trails').update({ updated_at: now() }).eq('id', trailId);
-  const checkinsById = new Map((await listCheckinsByIds(payload.checkin_id ? [payload.checkin_id] : [])).map((checkin) => [checkin.id, checkin]));
-  return mapDbTrailItem(data as DbTrailItemRow, checkinsById);
+  const checkinsById = new Map((await listCheckinsByIds(payload.experience_checkin_id ? [payload.experience_checkin_id] : payload.checkin_id ? [payload.checkin_id] : [])).map((checkin) => [checkin.id, checkin]));
+  const item=mapDbTrailItem(data as unknown as DbTrailItemRow,checkinsById);
+  const update=await supabase.from('trails').update({updated_at:now(),
+    ...(await serverSupportsExperiences()?{experience_category:trailCategory([...trail.items,item],trail.category)}:{})
+  }).eq('id',trailId);
+  if(update.error) throw new Error(update.error.message);
+  return item;
 }
 
 export async function removeTrailItem(trailId: Id, itemId: Id): Promise<void> {
@@ -2410,8 +2487,12 @@ export async function removeTrailItem(trailId: Id, itemId: Id): Promise<void> {
 
   const { error } = await supabase.from('trail_items').delete().eq('id', itemId).eq('trail_id', trailId);
   if (error) throw new Error(error.message);
-  const remaining = (await getTrail(trailId))?.items ?? [];
-  await reorderTrailItems(trailId, remaining.map((item) => item.id));
+  const remaining = await getTrail(trailId);
+  await reorderTrailItems(trailId, (remaining?.items??[]).map((item) => item.id));
+  if(remaining?.category && await serverSupportsExperiences()) {
+    const updated=await supabase.from('trails').update({experience_category:remaining.category}).eq('id',trailId);
+    if(updated.error) throw new Error(updated.error.message);
+  }
 }
 
 export async function reorderTrailItems(trailId: Id, itemIds: Id[]): Promise<Trail> {
@@ -2448,7 +2529,7 @@ export async function reorderTrailItems(trailId: Id, itemIds: Id[]): Promise<Tra
   return refreshed;
 }
 
-export async function createTrailFromCityVisit(profileId: Id, city: string, country: string): Promise<Trail> {
+export async function createTrailFromCityVisit(profileId: Id, city: string, country: string, category?: ExperienceCategory): Promise<Trail> {
   const resolvedProfileId = await resolveProfileId(profileId);
   const normalizedCity = city.trim();
   const normalizedCountry = country.trim();
@@ -2456,7 +2537,7 @@ export async function createTrailFromCityVisit(profileId: Id, city: string, coun
     throw new Error('City and country are required.');
   }
 
-  const cityCheckins = (await listProfileCheckins(resolvedProfileId))
+  const cityCheckins = (await listProfileCheckins(resolvedProfileId, { category }))
     .filter((checkin) => {
       const checkinCity = checkin.city ?? (checkin.venue
         ? {
@@ -2468,12 +2549,14 @@ export async function createTrailFromCityVisit(profileId: Id, city: string, coun
     })
     .sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
 
+  const resolvedCategory = category ?? trailCategory(cityCheckins.map(checkin => ({ checkin } as TrailItem)), 'mixed');
   return createTrail({
     profileId: resolvedProfileId,
-    title: `${normalizedCity} beer trail`,
+    category: resolvedCategory === 'mixed' && !(await getExperienceCapabilities()).pizza ? 'beer' : resolvedCategory,
+    title: `${normalizedCity}${resolvedCategory === 'mixed' ? '' : ' ' + EXPERIENCE_DEFINITIONS[resolvedCategory].trailName} trail`,
     description: cityCheckins.length
       ? `${cityCheckins.length} saved ${cityCheckins.length === 1 ? 'stamp' : 'stamps'} from ${normalizedCity}.`
-      : `A planned beer trail for ${normalizedCity}, ${normalizedCountry}.`,
+      : `A planned trail for ${normalizedCity}, ${normalizedCountry}.`,
     privacy: 'private',
     items: cityCheckins.map((checkin, index) => ({
       kind: 'checkin',
@@ -2526,107 +2609,65 @@ export async function unfollowProfile(followerId: Id, followingId: Id): Promise<
 
 export async function getPassportSummary(profileId?: Id): Promise<PassportSummary> {
   const resolvedProfileId = await resolveProfileId(profileId);
-
-  if (!(await canUseSupabaseBackend())) {
-    const visibleCheckins = checkins.filter((checkin) => checkin.profileId === resolvedProfileId);
-    const citiesSet = new Set<string>();
-    const countriesSet = new Set<string>();
-    const stylesMap = new Map<BeerStyle, number>();
-    const brewerySet = new Set<string>();
-
-    for (const checkin of visibleCheckins) {
-      const scopeCity = checkin.city ? checkin.city : checkin.venue;
-      if (scopeCity) {
-        countriesSet.add(scopeCity.country);
-        if (scopeCity.city && scopeCity.country) citiesSet.add(cityStampKey(scopeCity));
+  if (!(await canUseSupabaseBackend()) || await serverSupportsExperiences()) {
+    const visible = await listProfileCheckins(resolvedProfileId);
+    const cities = new Set<string>();
+    const countries = new Set<string>();
+    const styles = new Map<BeerStyle, number>();
+    const breweries = new Set<string>();
+    const beers = new Set<string>();
+    for (const checkin of visible) {
+      const city = checkin.city ?? checkin.venue;
+      if (city?.city && city.country) {
+        countries.add(city.country);
+        cities.add(cityStampKey(city));
       }
-      if (checkin.beer.brewery?.name) brewerySet.add(checkin.beer.brewery.name);
-      stylesMap.set(checkin.beer.style, (stylesMap.get(checkin.beer.style) ?? 0) + 1);
+      if (checkin.beer) {
+        beers.add(checkin.beer.id);
+        if (checkin.beer.brewery?.name) breweries.add(checkin.beer.brewery.name);
+        styles.set(checkin.beer.style, (styles.get(checkin.beer.style) ?? 0) + 1);
+      }
     }
-
     return {
-      countriesCount: countriesSet.size,
-      citiesCount: citiesSet.size,
-      uniqueBeersCount: new Set(visibleCheckins.map((c) => c.beer.id)).size,
-      uniqueBreweriesCount: brewerySet.size,
-      checkinsCount: visibleCheckins.length,
-      topStyles: [...stylesMap.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([style, count]) => ({ style, count })),
+      countriesCount: countries.size, citiesCount: cities.size,
+      uniqueBeersCount: beers.size, uniqueBreweriesCount: breweries.size,
+      checkinsCount: visible.length, categoryCounts: countsByCategory(visible),
+      topStyles: [...styles.entries()].sort((a,b) => b[1] - a[1]).slice(0,5).map(([style,count]) => ({style,count})),
     };
   }
 
   const [summaryRow, topStyles] = await Promise.all([
-    supabase
-      .from('passport_summary')
-      .select('profile_id,checkins_count,cities_count,countries_count,unique_beers_count,unique_breweries_count')
-      .eq('profile_id', resolvedProfileId)
-      .limit(1),
+    supabase.from('passport_summary').select('profile_id,checkins_count,cities_count,countries_count,unique_beers_count,unique_breweries_count').eq('profile_id', resolvedProfileId).limit(1),
     supabase.rpc('get_passport_top_styles', { p_profile_id: resolvedProfileId }),
   ]);
-
-  if (summaryRow.error) {
-    throw new Error(summaryRow.error.message);
-  }
+  if (summaryRow.error) throw new Error(summaryRow.error.message);
   const base = mapDbPassportSummary(summaryRow.data?.[0]);
-  if (topStyles.error) {
-    throw new Error(topStyles.error.message);
-  }
-  if (topStyles.data) {
-    base.topStyles = (topStyles.data as unknown as DbPassportTopStyle[]).map((entry: DbPassportTopStyle) => ({
-      style: entry.style,
-      count: toInt(entry.count) ?? 0,
-    }));
-  }
-
+  if (topStyles.error) throw new Error(topStyles.error.message);
+  if (topStyles.data) base.topStyles = (topStyles.data as unknown as DbPassportTopStyle[]).map(entry => ({ style: entry.style, count: toInt(entry.count) ?? 0 }));
   return base;
 }
 
-export async function listPassportStamps(profileId?: Id): Promise<CityStamp[]> {
+export async function listPassportStamps(profileId?: Id, category?: ExperienceCategory): Promise<CityStamp[]> {
   const resolvedProfileId = await resolveProfileId(profileId);
-
-  if (!(await canUseSupabaseBackend())) {
-    const personal = checkins.filter((c) => c.profileId === resolvedProfileId);
+  if (!(await canUseSupabaseBackend()) || await serverSupportsExperiences() || (category && category !== 'beer')) {
+    const personal = await listProfileCheckins(resolvedProfileId, { category });
     const cityMap = new Map<string, CityStamp>();
     for (const checkin of personal) {
-      const city = checkin.city ?? {
-        city: checkin.venue?.city ?? 'Unknown',
-        country: checkin.venue?.country ?? 'Unknown',
-        lat: checkin.venue?.lat ?? 0,
-        lng: checkin.venue?.lng ?? 0,
-      };
-
+      const city = checkin.city ?? checkin.venue;
+      if (!city?.city || !city.country) continue;
       const key = cityStampKey(city);
       const existing = cityMap.get(key);
-      const nextCount = existing ? existing.count + 1 : 1;
-      const nextStamp = {
-        city: city.city,
-        country: city.country,
-        lat: city.lat,
-        lng: city.lng,
-        count: nextCount,
-        lastVisitedAt: checkin.checkedAt,
-      };
-      cityMap.set(key, nextStamp);
+      // Results are sorted newest first. Preserve the most recent location.
+      if (existing) existing.count++;
+      else cityMap.set(key, { city: city.city, country: city.country, lat: city.lat, lng: city.lng, count: 1, lastVisitedAt: checkin.checkedAt });
     }
     return [...cityMap.values()].sort((a, b) => b.lastVisitedAt.localeCompare(a.lastVisitedAt));
   }
-
-  const { data, error } = await supabase
-    .from('city_stamps')
-    .select('city,country,latitude,longitude,checkin_count,last_visited_at')
-    .eq('profile_id', resolvedProfileId)
-    .order('last_visited_at', { ascending: false });
-
+  const { data, error } = await supabase.from('city_stamps').select('city,country,latitude,longitude,checkin_count,last_visited_at').eq('profile_id', resolvedProfileId).order('last_visited_at', { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []).map((stamp: DbCityStamp) => ({
-    city: stamp.city ?? 'Unknown',
-    country: stamp.country ?? 'Unknown',
-    lat: toNumber(stamp.latitude) ?? 0,
-    lng: toNumber(stamp.longitude) ?? 0,
-    count: toInt(stamp.checkin_count) ?? 0,
-    lastVisitedAt: stamp.last_visited_at,
+    city: stamp.city ?? 'Unknown', country: stamp.country ?? 'Unknown', lat: toNumber(stamp.latitude) ?? 0,
+    lng: toNumber(stamp.longitude) ?? 0, count: toInt(stamp.checkin_count) ?? 0, lastVisitedAt: stamp.last_visited_at,
   }));
 }
 
@@ -2659,7 +2700,25 @@ export async function listFollowerFeed(viewerId?: Id): Promise<FollowFeedItem[]>
 
   const rows = data as DbFollowFeedRow[] | null | undefined;
   const mediaUrlsByRef = await resolveCheckinMediaUrlMap((rows ?? []).map((row) => row.photo_urls ?? []));
-  return (rows ?? []).map((row) => mapDbFollowFeed(row, mapResolvedCheckinMediaUrls(row.photo_urls ?? [], mediaUrlsByRef)));
+  const beerFeed = (rows ?? []).map((row) => mapDbFollowFeed(row, mapResolvedCheckinMediaUrls(row.photo_urls ?? [], mediaUrlsByRef)));
+  if (!(await serverSupportsExperiences())) return beerFeed;
+  // The legacy RPC only accepts the authenticated viewer. Enforce that same
+  // guard for additional experiences, then let RLS decide row visibility.
+  const viewer = await getAuthenticatedSessionUser();
+  if (!viewer || viewer.id !== resolvedViewerId) return beerFeed;
+  const result = await supabase.from('experience_checkins').select(experienceCheckinSelect).order('checked_at', { ascending: false });
+  if (result.error) throw new Error(result.error.message);
+  const experienceStamps = await mapDbProfileCheckinRows((result.data ?? []) as DbProfileCheckinRow[]);
+  const authorIds = [...new Set(experienceStamps.map(stamp => stamp.profileId))];
+  const [authors, followed] = await Promise.all([authorIds.length ? getProfilesFromSupabase(authorIds) : Promise.resolve([]), getFollowedProfiles(resolvedViewerId)]);
+  const authorMap = new Map(authors.map(author => [author.id, author]));
+  const followedIds = new Set(followed.map(author => author.id));
+  const experienceFeed: FollowFeedItem[] = [];
+  for (const checkin of experienceStamps) {
+    const author = authorMap.get(checkin.profileId);
+    if (author) experienceFeed.push({ checkin, author, followed: followedIds.has(author.id) });
+  }
+  return [...beerFeed, ...experienceFeed].sort((a,b) => b.checkin.checkedAt.localeCompare(a.checkin.checkedAt));
 }
 
 export async function listForYouFeed(viewerId?: Id): Promise<FollowFeedItem[]> {
@@ -2698,6 +2757,7 @@ export async function listTrendingBeers(profileId?: Id, limit = 5): Promise<stri
   const countByBeer = new Map<string, number>();
 
   for (const item of visible) {
+    if (!item.checkin.beer) continue;
     const beerName = item.checkin.beer.name;
     countByBeer.set(beerName, (countByBeer.get(beerName) ?? 0) + 1);
   }
@@ -2735,7 +2795,66 @@ export async function getFollowCounts(profileId?: Id): Promise<{ followers: numb
   };
 }
 
+async function createGenericCheckin(input: Extract<CreateCheckinInput, { category: NonBeerCategory }>, authorId?: Id): Promise<Checkin> {
+  const experience = genericExperience(input.category, input.experienceName, input.experienceDetail);
+  const normalizedCity = input.city.trim();
+  const normalizedCountry = input.country.trim();
+  if (!normalizedCity || !normalizedCountry) throw new Error('City and country are required.');
+  if (input.scope === 'venue' && !input.venueName?.trim()) throw new Error('Venue stamps require a venue name.');
+  const profileId = await resolveProfileId(authorId);
+  const useBackend = await canUseSupabaseBackend();
+  const cityLat = input.scope === 'venue' ? input.cityLat : input.lat;
+  const cityLng = input.scope === 'venue' ? input.cityLng : input.lng;
+  const media = Array.from(new Set((input.media ?? []).map(item => item.trim()).filter(Boolean))).slice(0, 4);
+
+  if (!useBackend) {
+    const city = upsertCity(normalizedCity, normalizedCountry, cityLat, cityLng);
+    const checkin: Checkin = {
+      id: `checkin_experience_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      profileId, experience, scope: input.scope, checkedAt: now(), privacy: input.privacy,
+      note: input.note?.trim() || undefined, rating: normalizeRating(input.rating), media,
+      ...(input.scope === 'venue'
+        ? { venue: upsertVenue(input.venueName!.trim(), city, input.lat, input.lng, input.venueProvider ?? 'user', input.venueExternalId) }
+        : { city }),
+    };
+    checkins = [checkin, ...checkins];
+    return checkin;
+  }
+  // Never save an experience as a fake beer, or silently save it as a local
+  // demo while signed in to a legacy server. Fail before any remote writes.
+  if (!(await serverExperienceCapabilities())[experience.category]) throw new Error('This stamp category requires the updated server. Your existing stamps are unchanged.');
+  await getCurrentProfileOrSeed(profileId);
+  const city = await findOrCreateCity(normalizedCity, normalizedCountry, cityLat, cityLng);
+  const venue = input.scope === 'venue' && input.venueName
+    ? await findOrCreateVenue(input.venueName.trim(), city, input.lat, input.lng, input.venueProvider ?? 'user', input.venueExternalId)
+    : null;
+  const payload = {
+    profile_id: profileId, experience_category: experience.category, experience_name: experience.name,
+    experience_detail: experience.detail ?? null, scope: input.scope,
+    city_id: input.scope === 'city' ? city.id : null, venue_id: input.scope === 'venue' ? venue?.id : null,
+    checked_at: now(), privacy: input.privacy, rating: normalizeRating(input.rating),
+    note: input.note?.trim() || null, photo_urls: media,
+  };
+  const { data, error } = await supabase.from('experience_checkins').insert(payload).select('id,checked_at,privacy,rating,note,photo_urls').single();
+  if (error) throw new Error(error.message);
+  let signedMedia: string[] = [];
+  signedMedia = (await lookupWithDeadline(()=>resolveCheckinMediaUrls(data.photo_urls ?? []),2500))??[];
+  return {
+    id: data.id, profileId, experience, scope: input.scope,
+    city: input.scope === 'city' ? { city: city.city, country: city.country, lat: toNumber(city.latitude) ?? input.lat, lng: toNumber(city.longitude) ?? input.lng } : undefined,
+    venue: input.scope === 'venue' && venue ? {
+      id: venue.id, name: venue.name, city: venue.city?.city ?? city.city, country: venue.country ?? city.country,
+      provider: venue.place_provider ?? input.venueProvider ?? 'user',
+      externalId: venue.provider_place_id ?? input.venueExternalId,
+      lat: toNumber(venue.latitude) ?? input.lat, lng: toNumber(venue.longitude) ?? input.lng,
+    } : undefined,
+    checkedAt: data.checked_at, privacy: data.privacy, rating: normalizeRating(data.rating ?? undefined),
+    note: data.note ?? undefined, media: signedMedia,
+  };
+}
+
 export async function createCheckin(input: CreateCheckinInput, authorId?: Id): Promise<Checkin> {
+  if ('experienceName' in input) return createGenericCheckin(input, authorId);
   const normalizedBeer = input.beerName.trim();
   const normalizedCity = input.city.trim();
   const normalizedCountry = input.country.trim();
@@ -2763,7 +2882,7 @@ export async function createCheckin(input: CreateCheckinInput, authorId?: Id): P
     const checkin: Checkin = {
       id: `checkin_${Date.now()}`,
       profileId: resolvedAuthorId,
-      beer: normalizeBeer(beer),
+      ...beerFields(normalizeBeer(beer)),
       scope: input.scope,
       checkedAt: now(),
       privacy: input.privacy,
@@ -2809,16 +2928,12 @@ export async function createCheckin(input: CreateCheckinInput, authorId?: Id): P
   }
 
   let signedMedia: string[] = [];
-  try {
-    signedMedia = await resolveCheckinMediaUrls(data.photo_urls ?? []);
-  } catch {
-    signedMedia = [];
-  }
+  signedMedia = (await lookupWithDeadline(()=>resolveCheckinMediaUrls(data.photo_urls ?? []),2500))??[];
 
   return {
     id: data.id,
     profileId: resolvedAuthorId,
-    beer: {
+    ...beerFields({
       id: beer.id,
       name: beer.name,
       style: beer.style,
@@ -2833,7 +2948,7 @@ export async function createCheckin(input: CreateCheckinInput, authorId?: Id): P
       createdBy: beer.created_by ?? resolvedAuthorId,
       createdAt: beer.created_at,
       barcode: beer.barcode ?? undefined,
-    },
+    }),
     scope: input.scope,
     city: input.scope === 'city'
       ? {

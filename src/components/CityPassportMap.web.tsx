@@ -1,6 +1,13 @@
-import { createElement, type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { PassportAtlas } from '@/src/components/PassportAtlas.web';
+import { countLabel } from '@/src/lib/countLabel';
+import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme';
+import { createElement, type ComponentType, type ComponentProps, type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppTouchable } from '@/src/components/AppTouchable';
+import { MapPin } from 'lucide-react-native';
 import { CityStamp, CityVisit } from '@/src/types/hoppin';
+
+const CityButton = AppTouchable as ComponentType<ComponentProps<typeof AppTouchable> & {'aria-pressed'?: boolean}>;
 
 export type MapRegion = {
   latitude: number;
@@ -117,12 +124,12 @@ const zoomFromRegion = (region: MapRegion) => {
   return 2;
 };
 
-const markerIcon = (maps: GoogleMapsNamespace, selected: boolean) => ({
+const markerIcon = (maps: GoogleMapsNamespace, selected: boolean, theme: HoppinTheme) => ({
   path: maps.SymbolPath.CIRCLE,
   scale: selected ? 16 : 13,
-  fillColor: selected ? '#f59e0b' : '#22c55e',
+  fillColor: selected ? theme.accent : theme.primary,
   fillOpacity: 1,
-  strokeColor: selected ? '#fef3c7' : '#bbf7d0',
+  strokeColor: selected ? '#fef3c7' : theme.onPrimaryContainer,
   strokeWeight: 3,
 });
 
@@ -223,6 +230,7 @@ export function CityPassportMap({
   stamps,
   onSelectVisit,
 }: CityPassportMapProps) {
+  const { theme, styles } = useThemedStyles(makeStyles);
   const mapElementRef = useRef<HTMLElement | null>(null);
   const mapRef = useRef<InstanceType<GoogleMapsNamespace['Map']> | null>(null);
   const markersRef = useRef<Array<InstanceType<GoogleMapsNamespace['Marker']>>>([]);
@@ -322,9 +330,9 @@ export function CityPassportMap({
 
       const marker = new maps.Marker({
         clickable: true,
-        icon: markerIcon(maps, selected),
+        icon: markerIcon(maps, selected, theme),
         label: {
-          color: selected ? '#451a03' : '#052e16',
+          color: selected ? '#451a03' : theme.onPrimary,
           fontSize: '12px',
           fontWeight: '800',
           text: String(Math.max(1, stamp.count)),
@@ -351,21 +359,37 @@ export function CityPassportMap({
     mapRef.current.fitBounds(bounds, 56);
   }, [cityMapByKey, maps, onSelectVisit, region.latitude, region.longitude, selectedVisit, stamps]);
 
-  if (loadFailure || !googleMapsKey) {
-    const failure = loadFailure ?? 'missing-key';
-    const message =
-      failure === 'missing-key'
-        ? 'Set EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY to render the passport map.'
-        : failure === 'script-failed'
-          ? 'Google Maps could not load in this browser. Check API restrictions or content blockers.'
-          : 'Google Maps loaded, but the web map could not initialize.';
-
+  if (loadFailure || !googleMapsKey || !maps) {
     return (
       <View style={styles.map}>
-        <View style={styles.emptyState}>
-          <Text style={styles.mapTitle}>Map unavailable</Text>
-          <Text style={styles.mapMeta}>{message}</Text>
-        </View>
+        {stamps.length ? (
+          <View style={styles.fallback}>
+            <PassportAtlas stamps={stamps} selected={selectedStamp} onSelect={stamp=>onSelectVisit(resolveVisit(cityMapByKey, stamp))}/>
+            <Text accessibilityRole="header" style={styles.mapTitle}>Passport cities</Text>
+            <Text style={styles.mapMeta}>Choose a city to see the experiences you collected there.</Text>
+            <ScrollView horizontal style={styles.cityList} showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:10,paddingBottom:4}}>
+              {stamps.map(stamp => {
+                const active = selectedVisit?.city === stamp.city && selectedVisit?.country === stamp.country;
+                return <CityButton key={cityKey(stamp.city, stamp.country)}
+                  accessibilityLabel={`${stamp.city}, ${stamp.country}, ${countLabel(stamp.count, 'stamp')}`}
+                  accessibilityState={{selected: active}} aria-pressed={active}
+                  style={[styles.cityRow, active && styles.cityRowActive]}
+                  onPress={() => onSelectVisit(resolveVisit(cityMapByKey, stamp))}>
+                  <MapPin size={20} color={theme.primary}/>
+                  <View style={styles.cityText}>
+                    <Text style={styles.cityTitle}>{stamp.city}, {stamp.country}</Text>
+                    <Text style={styles.mapMeta}>{countLabel(stamp.count, 'stamp')}</Text>
+                  </View>
+                </CityButton>;
+              })}
+            </ScrollView>
+          </View>
+        ) : (
+          <View style={styles.emptyState}>
+            <Text style={styles.mapTitle}>{emptyMapTitle ?? 'Your passport map is waiting'}</Text>
+            <Text style={styles.mapMeta}>{emptyMapMeta ?? 'Add an experience in a city to light up the passport.'}</Text>
+          </View>
+        )}
       </View>
     );
   }
@@ -381,25 +405,31 @@ export function CityPassportMap({
 
       <View style={styles.mapCopy}>
         <Text style={styles.mapTitle}>
-          {selectedStamp ? `${selectedStamp.city}, ${selectedStamp.country}` : emptyMapTitle ?? 'Your beer map is waiting'}
+          {selectedStamp ? `${selectedStamp.city}, ${selectedStamp.country}` : emptyMapTitle ?? 'Your passport map is waiting'}
         </Text>
         <Text style={styles.mapMeta}>
           {selectedStamp
-            ? `${selectedStamp.count} stamps saved here`
-            : emptyMapMeta ?? 'Stamp a pour with a city to light up the passport.'}
+            ? `${countLabel(selectedStamp.count, 'stamp')} saved here`
+            : emptyMapMeta ?? 'Add an experience in a city to light up the passport.'}
         </Text>
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: HoppinTheme) => StyleSheet.create({
   map: {
-    minHeight: 336,
-    borderRadius: 10,
-    backgroundColor: '#071426',
+    minHeight: 280,
+    borderRadius: theme.radius,
+    backgroundColor: theme.background,
     overflow: 'hidden',
   },
+  fallback: { padding: 0, gap: 10 },
+  cityList: { maxHeight: 98 },
+  cityRow: { minHeight: 48, minWidth: 162, borderRadius: theme.controlRadius, flexDirection: 'row', alignItems: 'center', padding: 10, gap: 10, marginTop: 6 },
+  cityRowActive: { backgroundColor: theme.primaryContainer },
+  cityText: { flex: 1, minWidth: 0 },
+  cityTitle: { fontSize: 15, fontWeight: '700', color: theme.text },
   emptyState: {
     minHeight: 258,
     justifyContent: 'center',
@@ -408,20 +438,20 @@ const styles = StyleSheet.create({
   mapCopy: {
     margin: 12,
     marginTop: 0,
-    borderRadius: 8,
-    backgroundColor: 'rgba(7, 16, 34, 0.9)',
-    borderColor: '#1e3a5f',
+    borderRadius: theme.radius,
+    backgroundColor: theme.surface,
+    borderColor: theme.border,
     borderWidth: 1,
     padding: 12,
   },
   mapTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 18,
     fontWeight: '800',
     marginTop: 3,
   },
   mapMeta: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 4,
   },
 });

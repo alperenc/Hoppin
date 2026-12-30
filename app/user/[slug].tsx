@@ -1,10 +1,17 @@
+import { countLabel } from '@/src/lib/countLabel';
+import { ExperienceBadge } from '@/src/components/ExperienceBadge';
+import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme';
+import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image as RNImage, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image as RNImage, StyleSheet, Text, View } from 'react-native';
+import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { checkinVisibilityLabel, followProfile, getCurrentProfile, getFollowCounts, getFollowedProfiles, getProfileByUsernameOrId, listMyTrails, listProfileTrails, listPublicProfileCheckins, unfollowProfile } from '@/src/lib/hoppin';
 import { Checkin, Profile, Trail } from '@/src/types/hoppin';
 
 export default function PublicProfile() {
+  const { theme, styles } = useThemedStyles(makeStyles);
+  const adaptive = useAdaptiveScreen('header', 760);
   const router = useRouter();
   const params = useLocalSearchParams<{ slug?: string }>();
   const slug = Array.isArray(params.slug) ? params.slug[0] : params.slug;
@@ -16,6 +23,7 @@ export default function PublicProfile() {
   const [trails, setTrails] = useState<Trail[]>([]);
   const [isFollowingProfile, setIsFollowingProfile] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [followBusy, setFollowBusy] = useState(false);
   const isMounted = useRef(true);
 
   useEffect(() => {
@@ -55,7 +63,8 @@ export default function PublicProfile() {
 
     load().catch(() => {
       if (isMounted.current) {
-        router.replace('/discover');
+        setProfile(null);
+        setLoading(false);
       }
     });
 
@@ -65,7 +74,8 @@ export default function PublicProfile() {
   }, [slug, router]);
 
   const toggleFollow = async () => {
-    if (!me || !profile || me.id === profile.id) return;
+    if (!me || !profile || me.id === profile.id || followBusy) return;
+    setFollowBusy(true);
 
     const nextFollowing = !isFollowingProfile;
     try {
@@ -88,13 +98,13 @@ export default function PublicProfile() {
       }
     } catch {
       Alert.alert('Follow failed', 'Please try again in a moment.');
-    }
+    } finally { if (isMounted.current) setFollowBusy(false); }
   };
 
   if (loading) {
     return (
       <View style={styles.loadingWrap}>
-        <ActivityIndicator size="large" color="#60a5fa" />
+        <ActivityIndicator size="large" color={theme.link} />
       </View>
     );
   }
@@ -103,6 +113,7 @@ export default function PublicProfile() {
     return (
       <View style={styles.loadingWrap}>
         <Text style={styles.empty}>Profile not found.</Text>
+        <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.canGoBack() ? router.back() : router.replace('/discover')}><Text style={[styles.ctaText,{color:theme.text}]}>Back to Discover</Text></TouchableOpacity>
       </View>
     );
   }
@@ -121,7 +132,7 @@ export default function PublicProfile() {
             )}
           </View>
           <View style={styles.profileCopy}>
-            <Text style={styles.title}>{profile.displayName}</Text>
+            <Text accessibilityRole="header" style={styles.title}>{profile.displayName}</Text>
             <Text style={styles.subtitle}>
               @{profile.username} · {profile.isCreator ? 'influencer profile' : 'explorer profile'}
             </Text>
@@ -136,34 +147,38 @@ export default function PublicProfile() {
         {!isOwnProfile ? (
           <TouchableOpacity
             onPress={toggleFollow}
+            accessibilityLabel={isFollowingProfile ? `Unfollow ${profile.displayName}` : `Follow ${profile.displayName}`} accessibilityState={{selected:isFollowingProfile,busy:followBusy}} disabled={followBusy}
             style={[styles.cta, isFollowingProfile ? styles.followingButton : styles.secondary]}
           >
-            <Text style={styles.ctaText}>{isFollowingProfile ? 'Following' : 'Follow'}</Text>
+            <Text style={[styles.ctaText, !isFollowingProfile && {color: theme.text}]}>{isFollowingProfile ? 'Following' : 'Follow'}</Text>
           </TouchableOpacity>
         ) : null}
 
         {trails.length ? (
           <View style={styles.trailList}>
-            <Text style={styles.sectionTitle}>{isOwnProfile ? 'Trails' : 'Visible trails'}</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>{isOwnProfile ? 'Trails' : 'Visible trails'}</Text>
             {trails.map((trail) => (
               <TouchableOpacity key={trail.id} style={styles.card} onPress={() => router.push(`/trail/${trail.id}`)}>
                 <Text style={styles.cardHeader}>{trail.title}</Text>
-                <Text style={styles.cardTag}>{checkinVisibilityLabel(trail.privacy)} · {trail.itemCount} stops</Text>
+                <Text style={styles.cardTag}>{checkinVisibilityLabel(trail.privacy)} · {countLabel(trail.itemCount, 'stop')}</Text>
                 {trail.description ? <Text style={styles.note}>{trail.description}</Text> : null}
               </TouchableOpacity>
             ))}
           </View>
         ) : null}
 
-        <Text style={styles.sectionTitle}>Public check-ins</Text>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Public check-ins</Text>
       </View>
     </View>
   );
 
   return (
     <FlatList
+      contentInsetAdjustmentBehavior="automatic"
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, adaptive.contentStyle]} onLayout={adaptive.onLayout}
       data={checkins}
       keyExtractor={(item) => item.id}
       ListHeaderComponent={renderProfileHeader}
@@ -171,7 +186,8 @@ export default function PublicProfile() {
       renderItem={({ item: checkin }) => (
         <View style={styles.card}>
           {checkin.media?.[0] ? <RNImage source={{ uri: checkin.media[0] }} style={styles.checkinPhoto} /> : null}
-          <Text style={styles.cardHeader}>{checkin.beer.name}</Text>
+          <ExperienceBadge category={checkin.experience.category} compact />
+          <Text style={styles.cardHeader}>{checkin.experience.name}</Text>
           <Text style={styles.cardTag}>
             {checkin.scope === 'venue' ? 'Venue' : 'City'} · {checkinVisibilityLabel(checkin.privacy)}
           </Text>
@@ -186,21 +202,21 @@ export default function PublicProfile() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: HoppinTheme) => StyleSheet.create({
   loadingWrap: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
     padding: 16,
   },
   empty: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     textAlign: 'center',
   },
   container: {
     flex: 1,
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
   },
   content: {
     padding: 16,
@@ -220,8 +236,8 @@ const styles = StyleSheet.create({
   },
   avatar: {
     alignItems: 'center',
-    backgroundColor: '#f59e0b',
-    borderRadius: 8,
+    backgroundColor: theme.accentContainer,
+    borderRadius: theme.radius,
     height: 58,
     justifyContent: 'center',
     overflow: 'hidden',
@@ -232,17 +248,17 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   avatarText: {
-    color: '#111827',
+    color: theme.onAccent,
     fontSize: 24,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
   },
   title: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 28,
     fontWeight: '700',
   },
   subtitle: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 8,
   },
   metrics: {
@@ -253,63 +269,63 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   metricLabel: {
-    color: '#e2e8f0',
+    color: theme.text,
     marginBottom: 4,
   },
   cta: {
     marginTop: 20,
-    backgroundColor: '#2563eb',
-    borderRadius: 10,
+    backgroundColor: theme.primary,
+    borderRadius: theme.radius,
     alignItems: 'center',
     paddingVertical: 12,
   },
   secondary: {
     marginTop: 20,
-    backgroundColor: '#334155',
+    backgroundColor: theme.surfaceMuted,
   },
   followingButton: {
-    backgroundColor: '#0f766e',
+    backgroundColor: theme.primary,
   },
   ctaText: {
-    color: '#f8fafc',
+    color: theme.onPrimary,
     fontWeight: '700',
   },
   sectionTitle: {
     marginTop: 20,
     marginBottom: 6,
-    color: '#e2e8f0',
+    color: theme.text,
     fontWeight: '700',
     fontSize: 18,
   },
   card: {
-    backgroundColor: '#111b34',
-    borderRadius: 12,
+    backgroundColor: theme.surfaceRaised,
+    borderRadius: theme.radius,
     padding: 14,
     marginBottom: 12,
   },
   checkinPhoto: {
     width: '100%',
     aspectRatio: 1.55,
-    borderRadius: 8,
+    borderRadius: theme.radius,
     marginBottom: 10,
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
   },
   cardHeader: {
-    color: '#f8fafc',
+    color: theme.text,
     fontWeight: '700',
     fontSize: 18,
   },
   cardTag: {
-    color: '#60a5fa',
+    color: theme.link,
     marginTop: 6,
     marginBottom: 2,
   },
   cardMeta: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 4,
   },
   note: {
-    color: '#cbd5e1',
+    color: theme.secondaryText,
     marginTop: 8,
   },
 });

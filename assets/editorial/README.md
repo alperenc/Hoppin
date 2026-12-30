@@ -1,0 +1,4 @@
+# Editorial assets
+
+- city-walk.jpg: generated using OpenAI's built-in image generator, December 30, 2026. Prompt: wide golden-hour editorial photograph of an imagined walkable southern European street with bistro tables, weathered facades, muted terracotta and olive, no readable signage, no text/logos; explicitly generic, not a documented venue or user's visit. Used only as editorial atmosphere, with illustrative alt text; never attached to a person's stamp. Resized and encoded as JPEG for web.
+- natural-earth-land.json: rounded geographic path geometry from Natural Earth 1:110m physical land polygons, public domain. Source: https://github.com/nvkelso/natural-earth-vector/blob/ca96624a56bd078437bca8184e78163e5039ad19/geojson/ne_110m_land.geojson ; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected equirectangular for the overview and labeled Natural Earth. This is not a street navigation map.

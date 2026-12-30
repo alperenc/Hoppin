@@ -1,5 +1,7 @@
+import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
+import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { MapPin } from 'lucide-react-native';
@@ -56,6 +58,7 @@ export function PassportMapPanel({
   storageScopeId,
   onSelectVisit,
 }: PassportMapPanelProps) {
+  const { theme, styles } = useThemedStyles(makeStyles);
   const [isLocatingMap, setIsLocatingMap] = useState(false);
   const [hasLoadedStoredRegion, setHasLoadedStoredRegion] = useState(false);
   const [userRegion, setUserRegion] = useState<MapRegion | null>(null);
@@ -169,7 +172,7 @@ export function PassportMapPanel({
     return (
       <View style={styles.locationPrompt}>
         <View style={styles.locationIcon}>
-          <MapPin color="#071022" size={22} />
+          <MapPin color={theme.onPrimary} size={22} />
         </View>
         <Text style={styles.locationTitle}>Start near you</Text>
         <Text style={styles.locationCopy}>
@@ -190,7 +193,7 @@ export function PassportMapPanel({
   return (
     <CityPassportMap
       cityMapByKey={cityMapByKey}
-      emptyMapMeta={userRegion && stamps.length === 0 ? 'Stamp a pour with a city to pin it near this area.' : undefined}
+      emptyMapMeta={userRegion && stamps.length === 0 ? 'Add a stamp with a city to pin it near this area.' : undefined}
       emptyMapTitle={userRegion && stamps.length === 0 ? 'Ready for your first stamp' : undefined}
       region={region}
       selectedVisit={selectedVisit}
@@ -200,12 +203,12 @@ export function PassportMapPanel({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: HoppinTheme) => StyleSheet.create({
   locationPrompt: {
     minHeight: 336,
-    borderRadius: 10,
-    backgroundColor: '#071426',
-    borderColor: '#1e3a5f',
+    borderRadius: theme.radius,
+    backgroundColor: theme.surfaceRaised,
+    borderColor: theme.border,
     borderWidth: 1,
     justifyContent: 'center',
     padding: 18,
@@ -216,25 +219,25 @@ const styles = StyleSheet.create({
     borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#22c55e',
+    backgroundColor: theme.primary,
     marginBottom: 14,
   },
   locationTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 22,
     fontWeight: '800',
     marginTop: 4,
   },
   locationCopy: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     fontSize: 14,
     lineHeight: 20,
     marginTop: 8,
   },
   locationButton: {
     alignItems: 'center',
-    borderRadius: 8,
-    backgroundColor: '#22c55e',
+    borderRadius: theme.radius,
+    backgroundColor: theme.primary,
     marginTop: 16,
     paddingVertical: 12,
   },
@@ -242,11 +245,11 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   locationButtonText: {
-    color: '#052e16',
+    color: theme.onPrimary,
     fontWeight: '800',
   },
   locationMessage: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 10,
     textAlign: 'center',
   },

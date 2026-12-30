@@ -7,6 +7,10 @@
     {
       "source": "/user/:slug",
       "destination": "/user/[slug]"
+    },
+    {
+      "source": "/trail/:id",
+      "destination": "/trail/[id]"
     }
   ]
 }

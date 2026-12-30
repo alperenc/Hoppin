@@ -1,6 +1,9 @@
+import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme';
+import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
-import { View, StyleSheet, Text, TouchableOpacity, Alert, Share, TextInput, ScrollView, ActivityIndicator, Image as RNImage } from 'react-native';
+import { View, StyleSheet, Text, Alert, Platform, Keyboard, Share, TextInput, ScrollView, ActivityIndicator, Image as RNImage } from 'react-native';
+import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
 import { useRouter } from 'expo-router';
 import { ImagePlus, X } from 'lucide-react-native';
 import { useWebPullToRefresh } from '@/src/components/useWebPullToRefresh';
@@ -10,6 +13,8 @@ import { uploadHoppinMediaUri } from '@/src/lib/media';
 import type { Profile as HoppinProfile } from '@/src/types/hoppin';
 
 export default function Profile() {
+  const { theme, styles } = useThemedStyles(makeStyles);
+  const adaptive = useAdaptiveScreen('tab', 720);
   const router = useRouter();
   const isMountedRef = useRef(false);
   const [me, setMe] = useState<HoppinProfile | null>(null);
@@ -90,7 +95,7 @@ export default function Profile() {
     enabled: !isEditingIdentity,
     onRefresh: refreshProfile,
     refreshing: isRefreshing,
-    tintColor: '#60a5fa',
+    tintColor: theme.link,
   });
 
   const shareProfile = useCallback(async () => {
@@ -180,7 +185,7 @@ export default function Profile() {
   if (isLoading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#60a5fa" />
+        <ActivityIndicator size="large" color={theme.link} />
         <Text style={styles.loadingTitle}>Loading your profile</Text>
       </View>
     );
@@ -196,11 +201,11 @@ export default function Profile() {
         </TouchableOpacity>
         {isSignedIn ? (
           <TouchableOpacity style={[styles.cta, styles.secondary, isSigningOut ? styles.disabled : undefined]} onPress={signOut} disabled={isSigningOut}>
-            <Text style={styles.ctaText}>{isSigningOut ? 'Signing out...' : 'Sign out'}</Text>
+            <Text style={[styles.ctaText, {color: theme.text}]}>{isSigningOut ? 'Signing out...' : 'Sign out'}</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.replace('/auth')}>
-            <Text style={styles.ctaText}>Sign in</Text>
+          <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.push('/auth')}>
+            <Text style={[styles.ctaText, {color: theme.text}]}>Sign in</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -218,8 +223,11 @@ export default function Profile() {
 
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, adaptive.contentStyle]} onLayout={adaptive.onLayout}
+      contentInsetAdjustmentBehavior="automatic"
       refreshControl={refreshControl}
       {...webPullHandlers}
     >
@@ -233,12 +241,12 @@ export default function Profile() {
           )}
         </View>
         <View style={styles.headerCopy}>
-          <Text style={styles.title}>{me.displayName}</Text>
+          <Text accessibilityRole="header" style={[styles.title, Platform.OS === "ios" && {fontSize: 22, fontWeight: "600"}]}>{me.displayName}</Text>
           <Text style={styles.subtitle}>@{me.username} · {me.isCreator ? 'creator' : 'explorer'}</Text>
         </View>
       </View>
 
-      <View style={styles.metrics}>
+      {Platform.OS === "web" ? <Text style={styles.socialLine}>{checkins} stamps · {following} following · {followers} followers</Text> : <View style={styles.metrics}>
         <View style={styles.metricCard}>
           <Text style={styles.metricValue}>{checkins}</Text>
           <Text style={styles.metricLabel}>Check-ins</Text>
@@ -251,21 +259,32 @@ export default function Profile() {
           <Text style={styles.metricValue}>{followers}</Text>
           <Text style={styles.metricLabel}>Followers</Text>
         </View>
-      </View>
+      </View>}
       {loadError ? <Text style={styles.errorText}>{loadError}</Text> : null}
 
       <View style={styles.panel}>
         <View style={styles.panelHeader}>
-          <Text style={styles.panelTitle}>Profile identity</Text>
+          <Text style={styles.panelTitle}>{Platform.OS === "web" ? "Make it yours" : "Profile identity"}</Text>
           <TouchableOpacity
             style={styles.textButton}
             onPress={() => {
-              if (isEditingIdentity && me) {
+              if (!isEditingIdentity) { setIsEditingIdentity(true); return; }
+              const discard = () => {
+                Keyboard.dismiss();
                 setDisplayName(me.displayName);
                 setUsername(me.username);
                 setAvatarUrl(me.avatarUrl ?? '');
+                setIsEditingIdentity(false);
+              };
+              if (!hasIdentityChanges) { discard(); return; }
+              if (Platform.OS === 'web') {
+                if (window.confirm('Discard unsaved profile changes?')) discard();
+                return;
               }
-              setIsEditingIdentity((current) => !current);
+              Alert.alert('Discard profile changes?', 'Your unsaved edits will be lost.', [
+                {text: 'Keep editing', style: 'cancel'},
+                {text: 'Discard', style: 'destructive', onPress: discard},
+              ], {cancelable: true});
             }}
             disabled={savingIdentity}
           >
@@ -284,33 +303,35 @@ export default function Profile() {
               </View>
               <View style={styles.avatarActions}>
                 <TouchableOpacity style={styles.avatarButton} onPress={pickAvatar} disabled={savingIdentity}>
-                  <ImagePlus color="#bae6fd" size={17} />
+                  <ImagePlus color={theme.link} size={17} />
                   <Text style={styles.avatarButtonText}>{avatarUrl ? 'Change photo' : 'Add photo'}</Text>
                 </TouchableOpacity>
                 {avatarUrl ? (
                   <TouchableOpacity style={styles.avatarClearButton} onPress={() => setAvatarUrl('')} disabled={savingIdentity}>
-                    <X color="#cbd5e1" size={16} />
+                    <X color={theme.secondaryText} size={16} />
                     <Text style={styles.avatarClearText}>Remove</Text>
                   </TouchableOpacity>
                 ) : null}
               </View>
             </View>
-            <TextInput
+            <TextInput keyboardAppearance={theme.isDark ? "dark" : "light"}
               autoCapitalize="words"
               editable={!savingIdentity}
+              accessibilityLabel="Display name"
               placeholder="Display name"
-              placeholderTextColor="#64748b"
+              placeholderTextColor={theme.placeholder}
               style={styles.input}
               value={displayName}
               onChangeText={setDisplayName}
             />
             <View style={styles.handleRow}>
               <Text style={styles.handlePrefix}>@</Text>
-              <TextInput
+              <TextInput keyboardAppearance={theme.isDark ? "dark" : "light"}
                 autoCapitalize="none"
                 editable={!savingIdentity}
+                accessibilityLabel="Profile handle"
                 placeholder="handle"
-                placeholderTextColor="#64748b"
+                placeholderTextColor={theme.placeholder}
                 style={[styles.input, styles.handleInput]}
                 value={username}
                 onChangeText={setUsername}
@@ -322,8 +343,7 @@ export default function Profile() {
           </View>
         ) : (
           <View style={styles.identitySummary}>
-            <Text style={styles.identityText}>{me.displayName}</Text>
-            <Text style={styles.identityMuted}>@{me.username}</Text>
+            {Platform.OS === "web" ? <Text style={styles.identityMuted}>Your name and photo accompany your shared trails and stamps.</Text> : <><Text style={styles.identityText}>{me.displayName}</Text><Text style={styles.identityMuted}>@{me.username}</Text></>}
           </View>
         )}
       </View>
@@ -336,7 +356,7 @@ export default function Profile() {
         onPress={toggleCreatorRole}
         disabled={savingRole}
       >
-        <Text style={styles.ctaText}>
+        <Text style={[styles.ctaText, {color: theme.text}]}>
           {savingRole ? 'Saving…' : me.isCreator ? 'Set as explorer profile' : 'Set as creator profile'}
         </Text>
       </TouchableOpacity>
@@ -350,23 +370,23 @@ export default function Profile() {
               : 'Sign in to sync shared profile data'}
           </Text>
           {!isSignedIn ? (
-            <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.replace('/auth')}>
-              <Text style={styles.ctaText}>Sign in to sync</Text>
+            <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.push('/auth')}>
+              <Text style={[styles.ctaText, {color: theme.text}]}>Sign in to sync</Text>
             </TouchableOpacity>
           ) : null}
         </>
       ) : (
         <>
-          <Text style={styles.emailText}>Local preview profile. Configure Supabase to create and sync real accounts.</Text>
-          <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.replace('/auth')}>
-            <Text style={styles.ctaText}>Sign in or create account</Text>
+          <Text style={styles.emailText}>Sample passport. Sign-in is not available in this preview.</Text>
+          <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.push('/auth')}>
+            <Text style={[styles.ctaText, {color: theme.text}]}>Sign in or create account</Text>
           </TouchableOpacity>
         </>
       )}
       {isAuthAvailable && isSignedIn ? (
         <>
           <TouchableOpacity style={[styles.cta, styles.secondary, isSigningOut ? styles.disabled : undefined]} onPress={signOut} disabled={isSigningOut}>
-            <Text style={styles.ctaText}>{isSigningOut ? 'Signing out...' : 'Sign out'}</Text>
+            <Text style={[styles.ctaText, {color: theme.text}]}>{isSigningOut ? 'Signing out...' : 'Sign out'}</Text>
           </TouchableOpacity>
         </>
       ) : null}
@@ -374,41 +394,42 @@ export default function Profile() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: HoppinTheme) => StyleSheet.create({
   centered: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
     padding: 24,
   },
   loadingTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
     marginTop: 12,
   },
   errorTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 20,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
     textAlign: 'center',
   },
   errorText: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     lineHeight: 20,
     marginTop: 8,
     textAlign: 'center',
   },
   container: {
     flex: 1,
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
   },
   content: {
     padding: 16,
     paddingTop: 48,
     paddingBottom: 32,
   },
+  socialLine: {fontSize:16,color:theme.secondaryText,marginTop:18,marginBottom:16},
   header: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -416,32 +437,33 @@ const styles = StyleSheet.create({
   },
   avatar: {
     alignItems: 'center',
-    backgroundColor: '#f59e0b',
-    borderRadius: 8,
-    height: 58,
+    backgroundColor: theme.accentContainer,
+    borderRadius: theme.platform === "web" ? 48 : theme.radius,
+    height: theme.platform === "web" ? 96 : 58,
     justifyContent: 'center',
     overflow: 'hidden',
-    width: 58,
+    width: theme.platform === "web" ? 96 : 58,
   },
   avatarImage: {
     height: '100%',
     width: '100%',
   },
   avatarText: {
-    color: '#111827',
+    color: theme.onAccent,
     fontSize: 24,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
   },
   headerCopy: {
     flex: 1,
   },
   title: {
-    color: '#f8fafc',
-    fontSize: 28,
-    fontWeight: '800',
+    color: theme.text,
+    fontSize: theme.platform === 'web' ? 42 : 28,
+    fontWeight: theme.platform === 'web' ? '400' : '800',
+    ...(theme.platform === 'web' ? {fontFamily:'Georgia',letterSpacing:-1} : {}),
   },
   subtitle: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 8,
   },
   metrics: {
@@ -450,32 +472,32 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   metricCard: {
-    backgroundColor: '#0f172a',
-    borderColor: '#1f2937',
-    borderRadius: 8,
+    backgroundColor: theme.surface,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
     borderWidth: 1,
     flex: 1,
     minHeight: 72,
     padding: 10,
   },
   metricValue: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 24,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
   },
   metricLabel: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     fontSize: 12,
     fontWeight: '700',
     marginTop: 6,
   },
   panel: {
-    backgroundColor: '#0b1220',
-    borderColor: '#1f2937',
-    borderRadius: 8,
-    borderWidth: 1,
+    backgroundColor: theme.platform === "web" ? theme.background : theme.surface,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
+    borderWidth: theme.platform === "web" ? 0 : 1,
     marginTop: 18,
-    padding: 12,
+    padding: theme.platform === "web" ? 0 : 12,
   },
   panelHeader: {
     alignItems: 'center',
@@ -484,20 +506,20 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   panelTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 16,
     fontWeight: '800',
   },
   textButton: {
-    borderColor: '#334155',
-    borderRadius: 8,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
     borderWidth: 1,
     minWidth: 72,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
   textButtonLabel: {
-    color: '#38bdf8',
+    color: theme.link,
     fontWeight: '800',
     textAlign: 'center',
   },
@@ -512,8 +534,8 @@ const styles = StyleSheet.create({
   },
   avatarPreview: {
     alignItems: 'center',
-    backgroundColor: '#f59e0b',
-    borderRadius: 8,
+    backgroundColor: theme.accentContainer,
+    borderRadius: theme.radius,
     height: 64,
     justifyContent: 'center',
     overflow: 'hidden',
@@ -525,8 +547,8 @@ const styles = StyleSheet.create({
   },
   avatarButton: {
     alignItems: 'center',
-    borderColor: '#1e40af',
-    borderRadius: 8,
+    borderColor: theme.borderStrong,
+    borderRadius: theme.radius,
     borderWidth: 1,
     flexDirection: 'row',
     gap: 8,
@@ -534,7 +556,7 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   avatarButtonText: {
-    color: '#bae6fd',
+    color: theme.link,
     fontWeight: '800',
   },
   avatarClearButton: {
@@ -545,7 +567,7 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   avatarClearText: {
-    color: '#cbd5e1',
+    color: theme.secondaryText,
     fontWeight: '800',
   },
   identitySummary: {
@@ -553,19 +575,20 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   identityText: {
-    color: '#e2e8f0',
+    color: theme.text,
     fontSize: 16,
     fontWeight: '800',
   },
   identityMuted: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
   },
   input: {
-    backgroundColor: '#111827',
-    borderColor: '#334155',
-    borderRadius: 8,
+    fontSize: 16,
+    backgroundColor: theme.surfaceRaised,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
     borderWidth: 1,
-    color: '#f8fafc',
+    color: theme.text,
     minHeight: 48,
     paddingHorizontal: 12,
   },
@@ -575,32 +598,32 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   handlePrefix: {
-    color: '#38bdf8',
+    color: theme.link,
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
     width: 18,
   },
   handleInput: {
     flex: 1,
   },
   cta: {
-    backgroundColor: '#0ea5e9',
-    borderRadius: 8,
+    backgroundColor: theme.primary,
+    borderRadius: theme.radius,
     alignItems: 'center',
     marginTop: 16,
     paddingVertical: 12,
   },
   ctaText: {
-    color: '#f8fafc',
+    color: theme.onPrimary,
     fontWeight: '700',
   },
   secondary: {
     marginTop: 12,
-    backgroundColor: '#334155',
+    backgroundColor: theme.surfaceMuted,
   },
   emailText: {
     marginTop: 16,
-    color: '#94a3b8',
+    color: theme.secondaryText,
     textAlign: 'center',
   },
   disabled: {

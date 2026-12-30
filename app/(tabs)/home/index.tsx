@@ -1,6 +1,18 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Alert, FlatList, Image as RNImage, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Link, useFocusEffect, useRouter } from 'expo-router';
+import { EditorialCover, TrailCover } from '@/src/components/EditorialCover';
+import { IosCreateAction, useIosCreatePlacement } from '@/src/components/IosCreateAction';
+import { MaterialAddFab } from '@/src/components/MaterialAddFab';
+import { addActionIcons } from '@/src/components/addActionIcons';
+import { countLabel } from '@/src/lib/countLabel';
+import { CategoryPicker, type CategoryFilter } from '@/src/components/CategoryPicker';
+import { ExperienceBadge } from '@/src/components/ExperienceBadge';
+import { StampAction } from '@/src/components/StampAction';
+import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme';
+import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
+import { useWebHeader } from '@/src/components/useWebHeader';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Platform, Image as RNImage, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { Link, Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Beer, Map as MapIcon, MapPin, Plus, Sparkles, Star } from 'lucide-react-native';
 import { PassportMapPanel } from '@/src/components/PassportMapPanel';
 import { useWebPullToRefresh } from '@/src/components/useWebPullToRefresh';
@@ -80,8 +92,16 @@ type LeadRecommendation =
     };
 
 export default function Home() {
+  const { theme, styles } = useThemedStyles(makeStyles);
+  const adaptive = useAdaptiveScreen('tab', Platform.OS === 'web' ? 1200 : 960);
+  const iosPlacement = useIosCreatePlacement();
+  const webHeader = useWebHeader();
   const router = useRouter();
+  const [category, setCategory] = useState<CategoryFilter>('all');
   const [feed, setFeed] = useState<FollowFeedItem[]>([]);
+  const [categoryMap, setCategoryMap] = useState<{category: CategoryFilter; stamps: CityStamp[]; trips: CityVisit[]} | null>(null);
+  const [categoryMapError, setCategoryMapError] = useState<CategoryFilter | null>(null);
+  const [mapRetry, setMapRetry] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [me, setMe] = useState<Profile | null>(null);
@@ -122,7 +142,7 @@ export default function Home() {
       });
       setErrorMessage(undefined);
     } catch {
-      setErrorMessage('Could not refresh your tap trail.');
+      setErrorMessage('Could not refresh your passport.');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -159,7 +179,7 @@ export default function Home() {
           setErrorMessage(undefined);
         } catch {
           if (active) {
-            setErrorMessage('Could not refresh your tap trail.');
+            setErrorMessage('Could not refresh your passport.');
           }
         } finally {
           if (active) {
@@ -177,17 +197,29 @@ export default function Home() {
     }, [])
   );
 
+  useEffect(() => {
+    if (category === 'all' || !me) { setCategoryMap(null); setCategoryMapError(null); return; }
+    let active = true;
+    setCategoryMapError(null);
+    Promise.all([listPassportStamps(me.id, category), listCityTrips(me.id, category)])
+      .then(([filteredStamps, filteredTrips]) => { if (active) setCategoryMap({ category, stamps: filteredStamps, trips: filteredTrips }); })
+      .catch(() => { if (active) { setCategoryMap(null); setCategoryMapError(category); } });
+    return () => { active = false; };
+  }, [category, me?.id, summary?.checkinsCount, mapRetry]);
+  const categoryMapPending = category !== 'all' && categoryMap?.category !== category;
+  const visibleTrips = category === 'all' ? trips : categoryMap?.category === category ? categoryMap.trips : [];
+  const visibleStamps = category === 'all' ? stamps : categoryMap?.category === category ? categoryMap.stamps : [];
   const cityMapByKey = useMemo(() => {
     const index = new Map<string, CityVisit>();
-    for (const trip of trips) {
+    for (const trip of visibleTrips) {
       index.set(cityKey(trip.city, trip.country), trip);
     }
     return index;
-  }, [trips]);
+  }, [visibleTrips]);
 
   const mapReadyStamps = useMemo<CityStamp[]>(() => {
-    return stamps.filter((stamp) => Number.isFinite(stamp.lat) && Number.isFinite(stamp.lng));
-  }, [stamps]);
+    return visibleStamps.filter((stamp) => Number.isFinite(stamp.lat) && Number.isFinite(stamp.lng));
+  }, [visibleStamps]);
 
   const refreshFeed = useCallback(() => {
     void load('refresh');
@@ -195,16 +227,18 @@ export default function Home() {
   const { refreshControl, webPullHandlers, webRefreshIndicator } = useWebPullToRefresh({
     onRefresh: refreshFeed,
     refreshing: isRefreshing,
-    tintColor: '#86efac',
+    tintColor: theme.onPrimaryContainer,
   });
 
-  const leadItem = feed[0];
+  const visibleFeed = category === 'all' ? feed : feed.filter(item => item.checkin.experience.category === category);
+  const visibleTrails = category === "all" ? savedTrails : savedTrails.filter(trail => trail.category === category || trail.category === "mixed" && trail.items.some(item => item.experience?.category === category));
+  const leadItem = visibleFeed[0];
   const leadRecommendation = useMemo<LeadRecommendation | null>(() => {
-    const savedTrail = savedTrails[0];
+    const savedTrail = savedTrails.find(trail => category === "all" || trail.category === category || trail.category === "mixed" && trail.items.some(item => item.experience?.category === category));
     if (savedTrail) {
       return { kind: 'trail', trail: savedTrail };
     }
-    const trail = trips.find((trip) => trip.checkinCount > 1);
+    const trail = visibleTrips.find((trip) => trip.checkinCount > 1);
     if (trail) {
       return { kind: 'suggestion', trip: trail };
     }
@@ -212,13 +246,13 @@ export default function Home() {
       return { kind: 'stamp', item: leadItem };
     }
     return null;
-  }, [leadItem, savedTrails, trips]);
-  const suggestedTrails = useMemo(() => trips.slice(0, 3), [trips]);
+  }, [leadItem, savedTrails, visibleTrips, category]);
+  const suggestedTrails = useMemo(() => visibleTrips.slice(0, 3), [visibleTrips]);
 
   const saveSuggestedTrail = async (trip: CityVisit) => {
     if (!me) return;
     try {
-      const trail = await createTrailFromCityVisit(me.id, trip.city, trip.country);
+      const trail = await createTrailFromCityVisit(me.id, trip.city, trip.country, category === "all" ? undefined : category);
       router.push(`/trail/${trail.id}`);
     } catch {
       Alert.alert('Trail not saved', 'Could not turn this passport suggestion into a trail.');
@@ -228,7 +262,7 @@ export default function Home() {
   const renderStamp = ({ item }: { item: FollowFeedItem }) => {
     const { checkin, author } = item;
     return (
-      <View style={styles.card}>
+      <View style={[styles.card, Platform.OS === "web" && styles.journalEntry]}>
         <View style={styles.cardHeader}>
           <View style={styles.authorRow}>
             <View style={styles.avatar}>
@@ -248,19 +282,19 @@ export default function Home() {
           </Text>
         </View>
 
-        {checkin.media?.[0] ? <RNImage source={{ uri: checkin.media[0] }} style={styles.checkinPhoto} /> : null}
-        <Text style={styles.beerName}>{checkin.beer.name}</Text>
+        {checkin.media?.[0] ? <RNImage source={{ uri: checkin.media[0] }} style={styles.checkinPhoto} /> : Platform.OS === "web" ? <EditorialCover category={checkin.experience.category} place={checkin.city?.city ?? checkin.venue?.city} style={{height:170}} /> : null}
+        <Text style={styles.beerName}>{checkin.experience.name}</Text>
         <View style={styles.metaRow}>
-          <Beer color="#f59e0b" size={16} />
-          <Text style={styles.metaText}>{formatStyle(checkin.beer.style)}</Text>
+          <ExperienceBadge category={checkin.experience.category} compact />
+          {checkin.experience.detail ? <Text style={styles.metaText}>{checkin.experience.detail}</Text> : null}
         </View>
         <View style={styles.metaRow}>
-          <MapPin color="#86efac" size={16} />
+          <MapPin color={theme.onPrimaryContainer} size={16} />
           <Text style={styles.metaText}>{locationLabel(item)}</Text>
         </View>
         <View style={styles.cardFooter}>
           <View style={styles.footerMetric}>
-            <Star color="#facc15" fill={checkin.rating ? '#facc15' : 'transparent'} size={16} />
+            <Star color={theme.accent} fill={checkin.rating ? theme.accent : 'transparent'} size={16} />
             <Text style={styles.footerMetricText}>{ratingLabel(checkin.rating)}</Text>
           </View>
           <Text style={styles.visibility}>{checkinVisibilityLabel(checkin.privacy)}</Text>
@@ -270,55 +304,57 @@ export default function Home() {
     );
   };
 
+  const nativeToolbar = Platform.OS === "ios";
+  const androidCompactFab = Platform.OS === "android" && !adaptive.rail;
   const header = (
     <View>
       {webRefreshIndicator}
       <View style={styles.hero}>
-        <View style={styles.kickerRow}>
-          <Sparkles color="#facc15" size={16} />
-          <Text style={styles.kicker}>Your Passport</Text>
-        </View>
-        <Text style={styles.title}>Every pour becomes a stamp on your map.</Text>
-        <Text style={styles.subtitle}>Save the standouts into trails you can revisit or share.</Text>
-        <View style={styles.heroActions}>
-          <Link href="/checkin" asChild>
-            <TouchableOpacity style={styles.primaryAction}>
-              <Plus color="#052e16" size={18} />
-              <Text style={styles.primaryActionText}>Stamp a pour</Text>
-            </TouchableOpacity>
-          </Link>
-          <Link href="/discover" asChild>
-            <TouchableOpacity style={styles.secondaryAction}>
-              <MapIcon color="#bae6fd" size={18} />
-              <Text style={styles.secondaryActionText}>Discover trails</Text>
-            </TouchableOpacity>
-          </Link>
+        <View style={styles.headingRow}>
+          <View style={styles.headingCopy}>
+            {!nativeToolbar ? <Text accessibilityRole="header" style={[styles.title, Platform.OS === "web" && !adaptive.twoPane && {fontSize:40}]}>{Platform.OS === "web" ? "Your passport" : "Passport"}</Text> : null}
+            <Text style={styles.subtitle}>{Platform.OS === "web" ? "A little piece of everywhere you’ve been." : "Every place has a story."}</Text>
+          </View>
+          {Platform.OS === "web" && !webHeader ? <StampAction onPress={() => router.push('/checkin')} /> : null}
         </View>
       </View>
 
-      <View style={[styles.card, styles.mapCard]}>
-        <PassportMapPanel
-          cityMapByKey={cityMapByKey}
-          selectedVisit={selectedVisit}
-          storageScopeId={me?.id ?? 'anonymous'}
-          stamps={mapReadyStamps}
-          onSelectVisit={setSelectedVisit}
-        />
-      </View>
-
-      <View style={styles.statsRow}>
-        <View style={styles.statCard}>
-          <Text style={styles.statValue}>{summary?.countriesCount ?? 0}</Text>
-          <Text style={styles.statLabel}>countries</Text>
+      {Platform.OS === "web" ? <Text style={styles.journeySummary} accessibilityLabel="Your passport totals">{countLabel(summary?.countriesCount ?? 0, "country", "countries")} · {countLabel(summary?.citiesCount ?? 0, "city", "cities")} · {countLabel(summary?.checkinsCount ?? 0, "stamp")}</Text> : null}
+      <CategoryPicker scope="passport" value={category} onChange={setCategory} counts={summary?.categoryCounts} />
+      <View style={[styles.mapAndStats, adaptive.twoPane && Platform.OS !== "web" && styles.mapAndStatsWide]}>
+        <View style={adaptive.twoPane && Platform.OS !== "web" ? styles.wideMapPane : undefined}>
+          <View style={[styles.card, styles.mapCard]}>
+            {categoryMapPending ? <View style={styles.categoryMapPlaceholder} accessibilityLiveRegion="polite">
+              {categoryMapError === category ? <>
+                <Text style={styles.loadingText}>Could not load this category’s places.</Text>
+                <TouchableOpacity onPress={() => setMapRetry(value => value + 1)} accessibilityLabel="Retry category map" style={styles.mapRetry}><Text style={styles.mapRetryText}>Try again</Text></TouchableOpacity>
+              </> : <><ActivityIndicator color={theme.primary}/><Text style={styles.loadingText}>Loading places…</Text></>}
+            </View> : <PassportMapPanel
+              cityMapByKey={cityMapByKey}
+              selectedVisit={selectedVisit}
+              storageScopeId={me?.id ?? 'anonymous'}
+              stamps={mapReadyStamps}
+              onSelectVisit={setSelectedVisit}
+            />}
+          </View>
         </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statValue}>{summary?.citiesCount ?? 0}</Text>
-          <Text style={styles.statLabel}>cities</Text>
-        </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statValue}>{summary?.checkinsCount ?? 0}</Text>
-          <Text style={styles.statLabel}>stamps</Text>
-        </View>
+        {Platform.OS !== "web" ? <View style={adaptive.twoPane ? styles.wideStatPane : undefined}>
+          <Text style={styles.mapCaption}>Your passport totals</Text>
+          <View style={[styles.statsRow, adaptive.twoPane && styles.wideStats]}>
+            <View style={styles.statCard}>
+              <Text style={styles.statValue}>{summary?.countriesCount ?? 0}</Text>
+              <Text style={styles.statLabel}>countries</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statValue}>{summary?.citiesCount ?? 0}</Text>
+              <Text style={styles.statLabel}>cities</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statValue}>{summary?.checkinsCount ?? 0}</Text>
+              <Text style={styles.statLabel}>stamps</Text>
+            </View>
+          </View>
+        </View> : null}
       </View>
 
       {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
@@ -326,7 +362,7 @@ export default function Home() {
       {leadRecommendation ? (
         <View style={styles.lead}>
           <View style={styles.leadTopRow}>
-            <Text style={styles.leadKicker}>Next worth opening</Text>
+            <Text style={styles.leadKicker}>Continue exploring</Text>
             <Text style={styles.leadType}>
               {leadRecommendation.kind === 'trail' ? 'Trail' : leadRecommendation.kind === 'suggestion' ? 'Idea' : 'Stamp'}
             </Text>
@@ -336,7 +372,7 @@ export default function Home() {
               ? leadRecommendation.trail.title
               : leadRecommendation.kind === 'suggestion'
                 ? `${leadRecommendation.trip.city} trail idea`
-              : leadRecommendation.item.checkin.beer.name}
+              : leadRecommendation.item.checkin.experience.name}
         </Text>
         <Text style={styles.leadMeta}>
           {leadRecommendation.kind === 'trail'
@@ -361,19 +397,21 @@ export default function Home() {
 
       <View style={styles.trailsBlock}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Your trails</Text>
-          <Text style={styles.sectionMeta}>{savedTrails.length} saved</Text>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Your trails</Text>
+          <Text style={styles.sectionMeta}>{visibleTrails.length} saved</Text>
         </View>
-        {savedTrails.length ? (
+        {visibleTrails.length ? (
           <ScrollView
+            showsVerticalScrollIndicator={false}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.trailRow}
           >
-            {savedTrails.slice(0, 6).map((trail) => (
+            {visibleTrails.slice(0, 6).map((trail) => (
               <Link href={`/trail/${trail.id}`} key={trail.id} asChild>
                 <TouchableOpacity style={styles.trailCard}>
-                  <Text style={styles.trailLabel}>{checkinVisibilityLabel(trail.privacy)}</Text>
+                  {Platform.OS === "web" ? <TrailCover trail={trail} style={{height:156,marginBottom:12}}/> : <Text style={styles.trailLabel}>{checkinVisibilityLabel(trail.privacy)}</Text>}
+                  <ExperienceBadge category={trail.category} compact />
                   <Text style={styles.trailTitle}>{trail.title}</Text>
                   <Text style={styles.trailMeta}>{trail.itemCount} {trail.itemCount === 1 ? 'stop' : 'stops'}</Text>
                   <Text style={styles.trailDate}>Updated {formatDate(trail.updatedAt)}</Text>
@@ -397,17 +435,18 @@ export default function Home() {
       {suggestedTrails.length ? (
         <View style={styles.trailsBlock}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Suggested from your passport</Text>
-            <Text style={styles.sectionMeta}>{suggestedTrails.length} ideas</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Suggested from your passport</Text>
+            <Text style={styles.sectionMeta}>{countLabel(suggestedTrails.length, 'idea')}</Text>
           </View>
           <ScrollView
+            showsVerticalScrollIndicator={false}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.trailRow}
           >
             {suggestedTrails.map((trail) => (
               <View key={`${trail.city}-${trail.country}`} style={styles.trailCard}>
-                <Text style={styles.trailLabel}>Suggestion</Text>
+                {Platform.OS === "web" ? <EditorialCover place={trail.city} style={{height:146,marginBottom:12}}/> : <Text style={styles.trailLabel}>Suggestion</Text>}
                 <Text style={styles.trailTitle}>{trail.city}</Text>
                 <Text style={styles.trailMeta}>{stampCountLabel(trail.checkinCount)} - {trail.country}</Text>
                 <Text style={styles.trailDate}>Updated {formatDate(trail.lastVisitedAt)}</Text>
@@ -421,8 +460,8 @@ export default function Home() {
       ) : null}
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Your latest stamps</Text>
-        <Text style={styles.sectionMeta}>{feed.length} stamps</Text>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>{Platform.OS === "web" ? "Pages from your journal" : "Your latest stamps"}</Text>
+        <Text style={styles.sectionMeta}>{countLabel(visibleFeed.length, 'stamp')}</Text>
       </View>
     </View>
   );
@@ -430,18 +469,25 @@ export default function Home() {
   if (isLoading) {
     return (
       <View style={styles.loadingWrap}>
-        <Sparkles color="#facc15" size={22} />
-        <Text style={styles.loadingTitle}>Pouring your feed...</Text>
-        <Text style={styles.loadingText}>Loading your stamps, map, and saved trail signals.</Text>
+        <Sparkles color={theme.accent} size={22} />
+        <Text style={styles.loadingTitle}>Opening your passport…</Text>
+        <Text style={styles.loadingText}>Loading your map and memories.</Text>
       </View>
     );
   }
 
   return (
+    <>
+    {nativeToolbar ? <Stack.Screen options={{title: "Passport", headerBackVisible: false}} /> : null}
+    {nativeToolbar && iosPlacement.sideControls ? <Stack.Toolbar placement="right"><Stack.Toolbar.Button icon={addActionIcons.stamp} iconRenderingMode="template" tintColor={theme.text} accessibilityLabel="Create a new passport stamp" separateBackground onPress={() => router.push('/checkin')}>New stamp</Stack.Toolbar.Button></Stack.Toolbar> : null}
+    <View style={{flex:1}}>
     <FlatList
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
       style={styles.list}
-      contentContainerStyle={styles.content}
-      data={feed}
+      contentContainerStyle={[styles.content, adaptive.contentStyle, (androidCompactFab || iosPlacement.floating) && {paddingBottom:100}]} onLayout={adaptive.onLayout}
+      contentInsetAdjustmentBehavior="automatic"
+      data={visibleFeed}
       keyExtractor={(item) => item.checkin.id}
       renderItem={renderStamp}
       ListHeaderComponent={header}
@@ -449,18 +495,18 @@ export default function Home() {
       {...webPullHandlers}
       ListEmptyComponent={
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No stamps in your passport yet.</Text>
-          <Text style={styles.emptyText}>Stamp a pour to start filling your map and shaping your first trail.</Text>
+          <Text style={styles.emptyTitle}>No stamps here yet.</Text>
+          <Text style={styles.emptyText}>Add an experience to start filling your map.</Text>
           <View style={styles.emptyActions}>
-            <Link href="/checkin" asChild>
+            {!webHeader ? <Link href="/checkin" asChild>
               <TouchableOpacity style={styles.emptyAction}>
-                <Plus color="#052e16" size={18} />
-                <Text style={styles.emptyActionText}>Start with a pour</Text>
+                <Plus color={theme.onPrimary} size={18} />
+                <Text style={styles.emptyActionText}>Add a stamp</Text>
               </TouchableOpacity>
-            </Link>
+            </Link> : null}
             <Link href="/discover" asChild>
               <TouchableOpacity style={styles.emptySecondaryAction}>
-                <MapIcon color="#bae6fd" size={18} />
+                <MapIcon color={theme.link} size={18} />
                 <Text style={styles.emptySecondaryActionText}>Discover trails</Text>
               </TouchableOpacity>
             </Link>
@@ -468,43 +514,58 @@ export default function Home() {
         </View>
       }
     />
+    {iosPlacement.floating ? <IosCreateAction kind="stamp" onPress={() => router.push('/checkin')} /> : null}
+    {androidCompactFab ? <MaterialAddFab kind="stamp" onPress={() => router.push('/checkin')} style={styles.materialFabPosition} /> : null}
+    </View>
+    </>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: HoppinTheme) => StyleSheet.create({
+  journeySummary: {fontSize:16,color:theme.secondaryText,marginBottom:20,textAlign:'left',letterSpacing:.25},
+  journalEntry: {paddingVertical:22,paddingHorizontal:0,borderWidth:0,borderBottomWidth:1,borderRadius:0,backgroundColor:theme.background,maxWidth:720,width:'100%',alignSelf:'center',gap:12},
+  materialFabPosition: {position:"absolute",right:16,bottom:16,zIndex:2},
   list: {
     flex: 1,
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
   },
   content: {
     flexGrow: 1,
     padding: 16,
     paddingTop: 48,
     paddingBottom: 32,
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
   },
   loadingWrap: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
   },
   loadingTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
     marginTop: 10,
   },
   loadingText: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 6,
     textAlign: 'center',
     lineHeight: 20,
   },
+  categoryMapPlaceholder: { minHeight: 320, alignItems: "center", justifyContent: "center", padding: 24, gap: 8 },
+  mapRetry: { justifyContent: "center", alignItems: "center", paddingHorizontal: 14, paddingVertical: 8 },
+  mapRetryText: { color: theme.primary, fontWeight: "700" },
+  mapAndStats: { gap: 12 },
+  mapAndStatsWide: { flexDirection: 'row', alignItems: 'stretch', gap: 16 },
+  wideMapPane: { flex: 2, minWidth: 0 },
+  wideStatPane: { flex: 1, minWidth: 0 },
+  wideStats: { flexDirection: 'column', marginTop: 0, marginBottom: 0, flex: 1 },
   hero: {
     gap: 12,
-    marginBottom: 14,
+    marginBottom: theme.platform === "web" ? 24 : 14,
   },
   kickerRow: {
     alignSelf: 'flex-start',
@@ -512,26 +573,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: theme.border,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    backgroundColor: '#0b1220',
+    backgroundColor: theme.surface,
   },
   kicker: {
-    color: '#facc15',
-    fontWeight: '900',
+    color: theme.accent,
+    fontWeight: theme.heavyWeight,
     fontSize: 12,
     textTransform: 'uppercase',
   },
+  headingRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10 },
+  headingCopy: { flexShrink: 1, minWidth: 120 },
+  mapCaption: { color: theme.secondaryText, fontSize: 15, marginVertical: 10, fontWeight: "500" },
   title: {
-    color: '#f8fafc',
-    fontSize: 32,
-    lineHeight: 38,
-    fontWeight: '900',
+    color: theme.text,
+    fontSize: theme.platform === "web" ? 52 : theme.platform === "android" ? 32 : 36,
+    ...(theme.platform === "web" ? {fontFamily:"Georgia",fontWeight:"400" as const,letterSpacing:-1.8} : {}),
+    fontWeight: theme.platform === "web" ? "400" : theme.titleWeight,
   },
   subtitle: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     fontSize: 15,
     lineHeight: 22,
   },
@@ -545,14 +609,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#22c55e',
-    borderRadius: 8,
+    backgroundColor: theme.primary,
+    borderRadius: theme.radius,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
   primaryActionText: {
-    color: '#052e16',
-    fontWeight: '900',
+    color: theme.onPrimary,
+    fontWeight: theme.heavyWeight,
   },
   secondaryAction: {
     flexDirection: 'row',
@@ -560,15 +624,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     borderWidth: 1,
-    borderColor: '#1f3a5f',
-    borderRadius: 8,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    backgroundColor: '#102036',
+    backgroundColor: theme.surfaceMuted,
   },
   secondaryActionText: {
-    color: '#bae6fd',
-    fontWeight: '900',
+    color: theme.link,
+    fontWeight: theme.heavyWeight,
   },
   statsRow: {
     flexDirection: 'row',
@@ -577,29 +641,26 @@ const styles = StyleSheet.create({
   },
   statCard: {
     flex: 1,
-    borderWidth: 1,
-    borderColor: '#1f3a5f',
-    borderRadius: 8,
-    padding: 12,
-    backgroundColor: '#111b34',
+    padding: 10,
+    backgroundColor: theme.background,
   },
   statValue: {
-    color: '#f8fafc',
-    fontWeight: '900',
-    fontSize: 20,
+    color: theme.text,
+    fontWeight: theme.heavyWeight,
+    fontSize: 29,
   },
   statLabel: {
-    color: '#94a3b8',
-    marginTop: 4,
-    fontSize: 12,
+    color: theme.secondaryText,
+    marginTop: 2,
+    fontSize: 14,
   },
   lead: {
-    borderWidth: 1,
-    borderColor: '#34513d',
-    borderRadius: 8,
-    padding: 14,
-    marginBottom: 16,
-    backgroundColor: '#10251c',
+    borderWidth: theme.platform === "web" ? 0 : 1,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
+    padding: theme.platform === "web" ? 24 : 14,
+    marginBottom: theme.platform === "web" ? 32 : 16,
+    backgroundColor: theme.primaryContainer,
   },
   leadTopRow: {
     flexDirection: 'row',
@@ -608,43 +669,44 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   leadKicker: {
-    color: '#86efac',
-    fontWeight: '900',
+    color: theme.onPrimaryContainer,
+    fontWeight: theme.heavyWeight,
     fontSize: 12,
     textTransform: 'uppercase',
   },
   leadType: {
-    color: '#052e16',
-    backgroundColor: '#86efac',
+    color: theme.onPrimaryContainer,
+    backgroundColor: theme.primaryContainer,
     borderRadius: 999,
     overflow: 'hidden',
     paddingHorizontal: 9,
     paddingVertical: 4,
     fontSize: 12,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
   },
   leadTitle: {
-    color: '#f8fafc',
-    fontSize: 20,
-    fontWeight: '900',
+    color: theme.text,
+    fontSize: theme.platform === "web" ? 34 : 20,
+    fontWeight: theme.platform === "web" ? "400" : theme.heavyWeight,
+    ...(theme.platform === "web" ? {fontFamily:"Georgia"} : {}),
     marginTop: 6,
   },
   leadMeta: {
-    color: '#bbf7d0',
+    color: theme.onPrimaryContainer,
     marginTop: 6,
     lineHeight: 20,
   },
   leadAction: {
     alignSelf: 'flex-start',
     marginTop: 12,
-    borderRadius: 8,
-    backgroundColor: '#22c55e',
+    borderRadius: theme.radius,
+    backgroundColor: theme.primary,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
   leadActionText: {
-    color: '#052e16',
-    fontWeight: '900',
+    color: theme.onPrimary,
+    fontWeight: theme.heavyWeight,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -653,119 +715,121 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   sectionTitle: {
-    color: '#f8fafc',
-    fontWeight: '900',
-    fontSize: 18,
+    color: theme.text,
+    fontWeight: theme.platform === "web" ? "400" : theme.heavyWeight,
+    fontSize: theme.platform === "web" ? 30 : 18,
+    ...(theme.platform === "web" ? {fontFamily:"Georgia"} : {}),
   },
   sectionMeta: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
   },
   trailsBlock: {
-    marginBottom: 16,
+    marginBottom: theme.platform === "web" ? 34 : 16,
   },
   trailRow: {
-    gap: 10,
+    gap: theme.platform === "web" ? 20 : 10,
     paddingRight: 4,
   },
   trailCard: {
-    width: 164,
+    width: theme.platform === "web" ? 260 : 164,
     minHeight: 118,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#1f3a5f',
-    backgroundColor: '#0c1a2e',
-    padding: 12,
+    borderRadius: theme.radius,
+    borderWidth: theme.platform === "web" ? 0 : 1,
+    borderColor: theme.border,
+    backgroundColor: theme.platform === "web" ? theme.background : theme.surfaceRaised,
+    padding: theme.platform === "web" ? 0 : 12,
   },
   trailLabel: {
     alignSelf: 'flex-start',
     borderRadius: 999,
     overflow: 'hidden',
-    backgroundColor: '#172554',
-    color: '#bae6fd',
+    backgroundColor: theme.linkContainer,
+    color: theme.link,
     fontSize: 11,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
     paddingHorizontal: 8,
     paddingVertical: 4,
     textTransform: 'uppercase',
   },
   trailTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 17,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
     marginTop: 10,
   },
   trailMeta: {
-    color: '#cbd5e1',
+    color: theme.secondaryText,
     marginTop: 5,
     fontSize: 12,
   },
   trailDate: {
-    color: '#7dd3fc',
+    color: theme.link,
     marginTop: 10,
     fontSize: 12,
     fontWeight: '800',
   },
   saveTrailButton: {
     marginTop: 10,
-    borderRadius: 8,
+    borderRadius: theme.radius,
     borderWidth: 1,
-    borderColor: '#38bdf8',
+    borderColor: theme.borderStrong,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   saveTrailButtonText: {
-    color: '#7dd3fc',
+    color: theme.link,
     fontSize: 12,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
     textAlign: 'center',
   },
   emptyTrailCard: {
     alignItems: 'center',
   },
   emptyTrailTitle: {
-    color: '#f8fafc',
-    fontWeight: '900',
+    color: theme.text,
+    fontWeight: theme.heavyWeight,
     fontSize: 16,
   },
   emptyTrailText: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     textAlign: 'center',
     marginTop: 5,
     lineHeight: 20,
   },
   emptyTrailAction: {
     marginTop: 10,
-    borderRadius: 8,
-    backgroundColor: '#0ea5e9',
+    borderRadius: theme.radius,
+    backgroundColor: theme.primary,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
   emptyTrailActionText: {
-    color: '#082f49',
-    fontWeight: '900',
+    color: theme.onPrimary,
+    fontWeight: theme.heavyWeight,
   },
   errorText: {
-    color: '#fca5a5',
+    color: theme.danger,
     borderWidth: 1,
-    borderColor: '#7f1d1d',
-    borderRadius: 8,
+    borderColor: theme.dangerBorder,
+    borderRadius: theme.radius,
     padding: 10,
     marginBottom: 12,
-    backgroundColor: '#2f1116',
+    backgroundColor: theme.dangerContainer,
     textAlign: 'center',
   },
   card: {
     borderWidth: 1,
-    borderColor: '#1f3a5f',
-    backgroundColor: '#111b34',
-    borderRadius: 8,
+    borderColor: theme.border,
+    backgroundColor: theme.surfaceRaised,
+    borderRadius: theme.radius,
     padding: 14,
     marginBottom: 12,
     gap: 9,
   },
   mapCard: {
-    padding: 6,
-    marginBottom: 10,
+    padding: 0, overflow: "hidden",
+    marginBottom: theme.platform === "web" ? 26 : 10,
+    ...(theme.platform === "web" ? {borderWidth:0,backgroundColor:theme.background} : {}),
   },
   cardHeader: {
     flexDirection: 'row',
@@ -782,10 +846,10 @@ const styles = StyleSheet.create({
   avatar: {
     width: 34,
     height: 34,
-    borderRadius: 8,
+    borderRadius: theme.radius,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#f59e0b',
+    backgroundColor: theme.accentContainer,
     overflow: 'hidden',
   },
   avatarImage: {
@@ -793,18 +857,18 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   avatarText: {
-    color: '#111827',
-    fontWeight: '900',
+    color: theme.onAccent,
+    fontWeight: theme.heavyWeight,
   },
   authorCopy: {
     flex: 1,
   },
   authorName: {
-    color: '#f8fafc',
-    fontWeight: '900',
+    color: theme.text,
+    fontWeight: theme.heavyWeight,
   },
   authorMeta: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 2,
     fontSize: 12,
   },
@@ -814,27 +878,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     fontSize: 12,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
   },
   reasonPillCrew: {
-    color: '#052e16',
-    backgroundColor: '#86efac',
+    color: theme.onPrimaryContainer,
+    backgroundColor: theme.primaryContainer,
   },
   reasonPillOpen: {
-    color: '#082f49',
-    backgroundColor: '#bae6fd',
+    color: theme.onLinkContainer,
+    backgroundColor: theme.linkContainer,
   },
   beerName: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 21,
     lineHeight: 26,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
   },
   checkinPhoto: {
     width: '100%',
     aspectRatio: 1.55,
-    borderRadius: 8,
-    backgroundColor: '#071022',
+    borderRadius: theme.radius,
+    backgroundColor: theme.background,
   },
   metaRow: {
     flexDirection: 'row',
@@ -842,7 +906,7 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   metaText: {
-    color: '#cbd5e1',
+    color: theme.secondaryText,
     flex: 1,
   },
   cardFooter: {
@@ -857,35 +921,35 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   footerMetricText: {
-    color: '#e2e8f0',
+    color: theme.text,
     fontWeight: '800',
   },
   visibility: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     fontSize: 12,
   },
   note: {
-    color: '#cbd5e1',
+    color: theme.secondaryText,
     lineHeight: 20,
     borderTopWidth: 1,
-    borderTopColor: '#1f3a5f',
+    borderTopColor: theme.border,
     paddingTop: 9,
   },
   emptyCard: {
     borderWidth: 1,
-    borderColor: '#34513d',
-    borderRadius: 8,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
     padding: 16,
-    backgroundColor: '#10251c',
+    backgroundColor: theme.primaryContainer,
     alignItems: 'center',
   },
   emptyTitle: {
-    color: '#f8fafc',
-    fontWeight: '900',
+    color: theme.text,
+    fontWeight: theme.heavyWeight,
     fontSize: 18,
   },
   emptyText: {
-    color: '#a7f3d0',
+    color: theme.onPrimaryContainer,
     marginTop: 6,
     marginBottom: 12,
     textAlign: 'center',
@@ -902,28 +966,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    borderRadius: 8,
-    backgroundColor: '#22c55e',
+    borderRadius: theme.radius,
+    backgroundColor: theme.primary,
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
   emptyActionText: {
-    color: '#052e16',
-    fontWeight: '900',
+    color: theme.onPrimary,
+    fontWeight: theme.heavyWeight,
   },
   emptySecondaryAction: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    borderRadius: 8,
+    borderRadius: theme.radius,
     borderWidth: 1,
-    borderColor: '#34513d',
+    borderColor: theme.border,
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
   emptySecondaryActionText: {
-    color: '#a7f3d0',
-    fontWeight: '900',
+    color: theme.onPrimaryContainer,
+    fontWeight: theme.heavyWeight,
   },
 });
