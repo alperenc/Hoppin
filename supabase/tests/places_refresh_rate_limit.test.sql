@@ -26,7 +26,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(13);
+select plan(15);
 
 grant select, insert on public.rate_limit_counters to service_role;
 
@@ -63,6 +63,19 @@ select is(
   has_table_privilege('anon', 'public.rate_limit_counters', 'SELECT'),
   false,
   'anon has no SELECT grant on rate_limit_counters'
+);
+
+select ok(
+  not exists (
+    select 1 from unnest(array['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) as privilege
+    where has_table_privilege('authenticated', 'public.rate_limit_counters', privilege)
+  ), 'authenticated has no other table grants on rate_limit_counters'
+);
+select ok(
+  not exists (
+    select 1 from unnest(array['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) as privilege
+    where has_table_privilege('anon', 'public.rate_limit_counters', privilege)
+  ), 'anon has no other table grants on rate_limit_counters'
 );
 
 select is(

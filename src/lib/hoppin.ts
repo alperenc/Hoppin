@@ -1799,6 +1799,29 @@ export async function getFollowers(profileId?: Id): Promise<Profile[]> {
   return getProfilesFromSupabase(followerIds);
 }
 
+// PostgREST caps result sets at 1,000 rows. Traverse unique primary keys
+// rather than timestamps (which can tie); small pages also bound media and
+// related-city/brewery lookups. A failed page must not produce partial totals.
+const historyPageSize = 100;
+async function readHistoryPages<Row extends { id: string }, Value>(
+  readPage: (after?: string) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
+  mapPage: (rows: Row[]) => Value[] | Promise<Value[]>,
+): Promise<Value[]> {
+  const collected: Value[] = [];
+  let after: string | undefined;
+  while (true) {
+    const { data, error } = await readPage(after);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as Row[];
+    if (!rows.length) return collected;
+    const next = rows[rows.length - 1].id;
+    if (!next || next === after) throw new Error('History pagination did not advance.');
+    collected.push(...await mapPage(rows));
+    if (rows.length < historyPageSize) return collected;
+    after = next;
+  }
+}
+
 export async function listCityTrips(profileId?: Id, category?: ExperienceCategory): Promise<CityVisit[]> {
   const resolvedProfileId = await resolveProfileId(profileId);
   const visits = new Map<string, CityVisit>();
@@ -1821,21 +1844,19 @@ export async function listCityTrips(profileId?: Id, category?: ExperienceCategor
       if (city) addVisit(city, checkin.checkedAt);
     }
   } else {
-    const read = (table: 'checkins' | 'experience_checkins') => {
-      let query = supabase.from(table).select('scope,checked_at,cities(city,country),venues(city_id,city:city_id(city,country))').eq('profile_id', resolvedProfileId);
+    const read = (table: 'checkins' | 'experience_checkins') => readHistoryPages<DbCitySnapshotRow & { id: string }, DbCitySnapshotRow>(after => {
+      let query = supabase.from(table).select('id,scope,checked_at,cities(city,country),venues(city_id,city:city_id(city,country))').eq('profile_id', resolvedProfileId);
       if (table === 'experience_checkins' && category) query = query.eq('experience_category', category);
-      return query.order('checked_at', { ascending: false });
-    };
+      if (after) query = query.gt('id', after);
+      return query.order('id', { ascending: true }).limit(historyPageSize);
+    }, rows => rows);
     const results = await Promise.all([
       ...((!category || category === 'beer') ? [read('checkins')] : []),
       ...(category !== 'beer' && (category ? (await serverExperienceCapabilities())[category] : await serverSupportsExperiences()) ? [read('experience_checkins')] : []),
     ]);
-    for (const result of results) {
-      if (result.error) throw new Error(result.error.message);
-      for (const row of (result.data ?? []) as DbCitySnapshotRow[]) {
-        const city = snapshotCityFromRaw(row.scope, row.cities, row.venues);
-        if (city) addVisit(city, row.checked_at);
-      }
+    for (const row of results.flat()) {
+      const city = snapshotCityFromRaw(row.scope, row.cities, row.venues);
+      if (city) addVisit(city, row.checked_at);
     }
   }
   return [...visits.values()].sort((a,b) => b.lastVisitedAt.localeCompare(a.lastVisitedAt));
@@ -1904,7 +1925,7 @@ export async function listPublicProfileCheckins(profileId: Id): Promise<Checkin[
   return listProfileCheckins(profileId, { publicOnly: true });
 }
 
-export async function listProfileCheckins(profileId: Id, options: { publicOnly?: boolean; category?: ExperienceCategory } = {}): Promise<Checkin[]> {
+export async function listProfileCheckins(profileId: Id, options: { publicOnly?: boolean; category?: ExperienceCategory; includeMedia?: boolean } = {}): Promise<Checkin[]> {
   const resolvedProfileId = await resolveProfileId(profileId);
 
   if (!(await canUseSupabaseBackend())) {
@@ -1913,19 +1934,18 @@ export async function listProfileCheckins(profileId: Id, options: { publicOnly?:
       .sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
   }
 
-  const read = (table: 'checkins' | 'experience_checkins', select: string) => {
+  const read = (table: 'checkins' | 'experience_checkins', select: string) => readHistoryPages<DbProfileCheckinRow, Checkin>(after => {
     let query = supabase.from(table).select(select).eq('profile_id', resolvedProfileId);
     if (options.publicOnly) query = query.eq('privacy', 'public');
     if (table === 'experience_checkins' && options.category) query = query.eq('experience_category', options.category);
-    return query.order('checked_at', { ascending: false });
-  };
+    if (after) query = query.gt('id', after);
+    return query.order('id', { ascending: true }).limit(historyPageSize);
+  }, rows => mapDbProfileCheckinRows(rows, options.includeMedia !== false));
   const results = await Promise.all([
     ...((!options.category || options.category === 'beer') ? [read('checkins', legacyCheckinSelect)] : []),
     ...(options.category !== 'beer' && (options.category ? (await serverExperienceCapabilities())[options.category] : await serverSupportsExperiences()) ? [read('experience_checkins', experienceCheckinSelect)] : []),
   ]);
-  for (const result of results) if (result.error) throw new Error(result.error.message);
-  const rows = results.flatMap(result => (result.data ?? []) as unknown as DbProfileCheckinRow[]);
-  return (await mapDbProfileCheckinRows(rows)).filter(stamp => !options.category || stamp.experience.category === options.category).sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
+  return results.flat().filter(stamp => !options.category || stamp.experience.category === options.category).sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
 }
 
 async function listCheckinsByIds(ids: Id[]): Promise<Checkin[]> {
@@ -1944,7 +1964,7 @@ async function listCheckinsByIds(ids: Id[]): Promise<Checkin[]> {
   return mapDbProfileCheckinRows(results.flatMap(result => (result.data ?? []) as unknown as DbProfileCheckinRow[]));
 }
 
-async function mapDbProfileCheckinRows(rows: DbProfileCheckinRow[]): Promise<Checkin[]> {
+async function mapDbProfileCheckinRows(rows: DbProfileCheckinRow[], includeMedia = true): Promise<Checkin[]> {
   const venueCityIds = Array.from(
     new Set(
       rows
@@ -1984,7 +2004,7 @@ async function mapDbProfileCheckinRows(rows: DbProfileCheckinRow[]): Promise<Che
   const venueCityMap = new Map<string, DbCity>(venueCityRows.map((city) => [city.id, city]));
   const breweryMap = new Map<string, DbBrewery>(breweryRows.map((brewery) => [brewery.id, brewery]));
 
-  const mediaUrlsByRef = await resolveCheckinMediaUrlMap(rows.map((row) => row.photo_urls ?? []));
+  const mediaUrlsByRef = includeMedia ? await resolveCheckinMediaUrlMap(rows.map((row) => row.photo_urls ?? [])) : new Map<string, string>();
   return rows.map((row) => mapDbProfileCheckin(row, venueCityMap, breweryMap, mapResolvedCheckinMediaUrls(row.photo_urls ?? [], mediaUrlsByRef)));
 }
 
@@ -2610,7 +2630,7 @@ export async function unfollowProfile(followerId: Id, followingId: Id): Promise<
 export async function getPassportSummary(profileId?: Id): Promise<PassportSummary> {
   const resolvedProfileId = await resolveProfileId(profileId);
   if (!(await canUseSupabaseBackend()) || await serverSupportsExperiences()) {
-    const visible = await listProfileCheckins(resolvedProfileId);
+    const visible = await listProfileCheckins(resolvedProfileId, { includeMedia: false });
     const cities = new Set<string>();
     const countries = new Set<string>();
     const styles = new Map<BeerStyle, number>();
@@ -2650,7 +2670,7 @@ export async function getPassportSummary(profileId?: Id): Promise<PassportSummar
 export async function listPassportStamps(profileId?: Id, category?: ExperienceCategory): Promise<CityStamp[]> {
   const resolvedProfileId = await resolveProfileId(profileId);
   if (!(await canUseSupabaseBackend()) || await serverSupportsExperiences() || (category && category !== 'beer')) {
-    const personal = await listProfileCheckins(resolvedProfileId, { category });
+    const personal = await listProfileCheckins(resolvedProfileId, { category, includeMedia: false });
     const cityMap = new Map<string, CityStamp>();
     for (const checkin of personal) {
       const city = checkin.city ?? checkin.venue;

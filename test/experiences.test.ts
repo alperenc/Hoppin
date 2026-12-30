@@ -133,7 +133,7 @@ describe('offline experience paths', () => {
       cities: { city: 'Berlin', country: 'Germany', latitude: 52.52, longitude: 13.405 },
       beers: { id: 'beer1', name: 'Legacy Stout', style: 'stout', abv: 5.5, ibu: null, brewery_id: null, created_at: '2026-01-01' } };
     const result = Promise.resolve({ data: [row], error: null });
-    const query = { select: vi.fn(() => query), eq: vi.fn(() => query), order: vi.fn(() => result) };
+    const query = { select: vi.fn(() => query), eq: vi.fn(() => query), order: vi.fn(() => query), limit: vi.fn(() => result) };
     backend.from.mockImplementation(() => query);
     const api = await import('../src/lib/hoppin');
     expect(await api.listProfileCheckins(api.CURRENT_USER_ID)).toMatchObject([{ experience: { category: 'beer', name: 'Legacy Stout' }, beer: { id: 'beer1', style: 'stout' } }]);
@@ -151,7 +151,7 @@ describe('offline experience paths', () => {
       beers: { id: 'beer1', name: 'Legacy Stout', style: 'stout', abv: 5.5, ibu: null, brewery_id: null, created_at: '2026-01-01' } };
     backend.from.mockImplementation((table: string) => {
       const result = Promise.resolve({ data: [table === 'checkins' ? legacyRow : row], error: null });
-      const query = { select: vi.fn(() => query), eq: vi.fn(() => query), order: vi.fn(() => result) };
+      const query = { select: vi.fn(() => query), eq: vi.fn(() => query), order: vi.fn(() => query), limit: vi.fn(() => result) };
       return query;
     });
     const api = await import('../src/lib/hoppin');
@@ -168,7 +168,7 @@ describe('offline experience paths', () => {
     const row = {id:'coffee1',profile_id:'00000000-0000-0000-0000-000000000001',scope:'city',privacy:'public',checked_at:'2026-02-02',rating:5,note:null,photo_urls:[],cities:{city:'Istanbul',country:'Türkiye',latitude:41,longitude:29},experience_category:'coffee',experience_name:'Turkish coffee',experience_detail:'Turkish coffee'};
     const pizzaRow={...row,id:'pizza1',experience_category:'pizza',experience_name:'Margherita'};
     const calls:Array<[string,string]>=[]; const result=Promise.resolve({data:[row,pizzaRow],error:null});
-    const query={select:vi.fn(()=>query),eq:vi.fn((field:string,value:string)=>{calls.push([field,value]);return query;}),order:vi.fn(()=>result)};
+    const query={select:vi.fn(()=>query),eq:vi.fn((field:string,value:string)=>{calls.push([field,value]);return query;}),order:vi.fn(()=>query),limit:vi.fn(()=>result)};
     backend.from.mockImplementation(()=>query);
     const api=await import('../src/lib/hoppin');
     expect(await api.getExperienceCapabilities()).toEqual(experienceCapabilities(EXPERIENCE_CATEGORIES));
@@ -176,6 +176,79 @@ describe('offline experience paths', () => {
     expect(calls).toContainEqual(['experience_category','coffee']);
     expect(backend.from.mock.calls.map(args=>args[0])).toEqual(['experience_checkins']);
   });
+  describe('complete paginated history', () => {
+    const profileId = '00000000-0000-0000-0000-000000000001';
+    const fixture = (table: 'checkins' | 'experience_checkins') => Array.from({length: 1001}, (_, index) => {
+      const oldest = index === 1000;
+      const common = {
+        id: String(index).padStart(5, '0'), profile_id: profileId, scope: 'city',
+        privacy: oldest ? 'private' : 'public', checked_at: oldest ? '2020-01-01' : '2026-02-01',
+        rating: 5, note: null, photo_urls: [],
+        cities: {city: oldest ? (table === 'checkins' ? 'Rome' : 'Paris') : 'Berlin', country: oldest ? (table === 'checkins' ? 'Italy' : 'France') : 'Germany', latitude: 41, longitude: 12},
+      };
+      return table === 'checkins' ? {...common, beers: {id: oldest ? 'old-porter' : 'lager', name: oldest ? 'Old Porter' : 'Lager', style: oldest ? 'porter' : 'lager', brewery_id: null, created_at: '2020-01-01'}} :
+        {...common, experience_category: oldest ? 'pizza' : 'coffee', experience_name: oldest ? 'Marinara' : 'Espresso', experience_detail: null};
+    });
+
+    function mockHistory(failAfter?: string) {
+      backend.configured = true;
+      backend.rpc.mockResolvedValue({data: EXPERIENCE_CATEGORIES, error: null});
+      const requests: Array<{table:string; after?:string; limit:number; filters:Record<string,string>}> = [];
+      backend.from.mockImplementation((table: 'checkins' | 'experience_checkins') => {
+        if (table !== 'checkins' && table !== 'experience_checkins') throw new Error('Unexpected table: '+table);
+        let after: string | undefined;
+        const filters: Record<string,string> = {};
+        const query = {
+          select: vi.fn(() => query),
+          eq: vi.fn((field:string, value:string) => { filters[field] = value; return query; }),
+          gt: vi.fn((field:string, value:string) => { expect(field).toBe('id'); after = value; return query; }),
+          order: vi.fn((field:string, opts:{ascending:boolean}) => { expect(field).toBe('id'); expect(opts.ascending).toBe(true); return query; }),
+          limit: vi.fn(async (limit:number) => {
+            requests.push({table, after, limit, filters: {...filters}});
+            if (after && after === failAfter) return {data:null,error:{message:'Page unavailable'}};
+            // Emulate a PostgREST result cap; honor all filters on every page.
+            const rows = fixture(table).filter(row => (!after || row.id > after) &&
+              Object.entries(filters).every(([field,value]) => (row as Record<string, unknown>)[field] === value));
+            return {data:rows.slice(0, Math.min(limit,1000)),error:null};
+          }),
+        };
+        return query;
+      });
+      return requests;
+    }
+
+    it('includes the oldest stamps, cities and beer styles beyond the 1000-row cap in every passport aggregate', async () => {
+      const requests = mockHistory();
+      const api = await import('../src/lib/hoppin');
+      const summary = await api.getPassportSummary(profileId);
+      expect(summary).toMatchObject({checkinsCount:2002,citiesCount:3,countriesCount:3,uniqueBeersCount:2,categoryCounts:{beer:1001,coffee:1000,pizza:1},topStyles:[{style:'lager',count:1000},{style:'porter',count:1}]});
+      const stamps = await api.listPassportStamps(profileId);
+      expect(stamps.map(stamp => [stamp.city,stamp.count])).toEqual([['Berlin',2000],['Rome',1],['Paris',1]]);
+      const visits = await api.listCityTrips(profileId);
+      expect(visits.map(visit => [visit.city,visit.checkinCount])).toEqual([['Berlin',2000],['Rome',1],['Paris',1]]);
+      expect(requests.filter(r=>r.table==='checkins').some(r=>r.after==='00999')).toBe(true);
+      expect(requests.filter(r=>r.table==='experience_checkins').some(r=>r.after==='00999')).toBe(true);
+      expect(requests.every(r=>r.filters.profile_id===profileId && r.limit<=1000)).toBe(true);
+    });
+
+    it('retains category and public-only filters for every page, including an exact page boundary', async () => {
+      const requests = mockHistory();
+      const api = await import('../src/lib/hoppin');
+      const coffee = await api.listProfileCheckins(profileId,{category:'coffee',publicOnly:true});
+      expect(coffee).toHaveLength(1000);
+      expect(coffee.every(stamp=>stamp.experience.category==='coffee' && stamp.privacy==='public')).toBe(true);
+      expect(new Set(coffee.map(stamp=>stamp.id)).size).toBe(1000);
+      expect(requests.at(-1)?.after).toBe('00999');
+      expect(requests.every(r=>r.table==='experience_checkins' && r.filters.privacy==='public' && r.filters.experience_category==='coffee')).toBe(true);
+    });
+
+    it('fails instead of silently returning partial totals when a later page fails', async () => {
+      mockHistory('00099');
+      const api = await import('../src/lib/hoppin');
+      await expect(api.getPassportSummary(profileId)).rejects.toThrow('Page unavailable');
+    });
+  });
+
   it('supports pizza only on a v1 server, rejecting newer category writes before writes',async()=>{
     backend.configured=true;
     backend.rpc.mockImplementation((name:string)=>Promise.resolve(name==='hoppin_experience_categories'?{data:null,error:{code:'PGRST202',message:'Missing v2'}}:{data:true,error:null}));
