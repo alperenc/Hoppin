@@ -24,9 +24,15 @@ Implementation plan for full production rollout is tracked in [/docs/PLAN.md](/d
 - Supabase (Postgres schema in `supabase/migrations/0001_hoppin_core.sql`)
 - Google Maps/Places for optional check-in location enrichment
 
+## Experience passport
+
+Hoppin supports beer, pizza, wine, cocktails, whiskey, burgers, hot dogs, coffee, tacos, ice cream and bakeries. Stamp experiences, discover routes and create shareable trails. Beer stamps can optionally finish with an animated pour, including hinge input on supported foldables and a manual fallback.
+
+The shared Expo SDK 58 project targets iOS, Android and web, with platform-specific navigation, adaptive layouts and theme-aware assets. Native projects are generated from source; no installed binaries or signing credentials belong in this repository. See [personal-device builds](docs/DEVICE_BUILDS.md).
+
 ## Running
 
-1. Install dependencies: `npm install`
+1. Use Node 24 and install dependencies: `npm ci`
 2. Set values in `.env.local` from `.env.example`
 3. Start app: `npx expo start`
 

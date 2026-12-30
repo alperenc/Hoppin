@@ -1,4 +1,7 @@
 import { makeRedirectUri } from 'expo-auth-session';
+import { requireNativeModule } from 'expo';
+import { parseNativeOAuthRedirect, parseWebOAuthRedirect, assertNativePkceHandoff } from '@/src/lib/oauthRedirect';
+import { ensureNativeOAuthCrypto, type NativePkceCrypto } from '@/src/lib/nativeOAuthCrypto';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { AuthChangeEvent, AuthResponse, Session, User } from '@supabase/supabase-js';
@@ -26,37 +29,26 @@ const oauthRedirectTo = () => {
   });
 };
 
-function getOAuthParams(url: string): URLSearchParams {
-  const parsed = new URL(url);
-  const params = new URLSearchParams(parsed.search);
-  const hash = parsed.hash.startsWith('#') ? parsed.hash.slice(1) : parsed.hash;
-
-  if (hash) {
-    const hashParams = new URLSearchParams(hash.includes('?') ? hash.split('?').pop() : hash);
-    hashParams.forEach((value, key) => {
-      if (!params.has(key)) {
-        params.set(key, value);
-      }
-    });
+function prepareNativeOAuthCrypto() {
+  if (Platform.OS !== 'web') {
+    ensureNativeOAuthCrypto(globalThis, () => requireNativeModule<NativePkceCrypto>('ExpoCrypto'));
   }
-
-  return params;
 }
 
-export async function completeOAuthRedirect(url: string): Promise<AuthState> {
+export async function completeOAuthRedirect(url: string, expectedRedirect = oauthRedirectTo(), flowId?: string): Promise<AuthState> {
   if (!isSupabaseConfigured) {
     return { session: null, user: null };
   }
 
-  const params = getOAuthParams(url);
-  const error = params.get('error_description') ?? params.get('error') ?? params.get('error_code');
-  if (error) {
-    throw new Error(error);
-  }
+  const native = Platform.OS !== 'web';
+  const redirect = native
+    ? parseNativeOAuthRedirect(url, expectedRedirect)
+    : parseWebOAuthRedirect(url);
 
-  const code = params.get('code');
-  if (code) {
-    const response = await supabase.auth.exchangeCodeForSession(code);
+  if (redirect.kind === 'code') {
+    // Use the original local PKCE flow selector, not an untrusted URL parameter.
+    if (native && !flowId) throw new Error('Google sign-in has expired. Please try again.');
+    const response = await supabase.auth.exchangeCodeForSession(redirect.code, flowId ? { flowId } : undefined);
     if (response.error) {
       throw response.error;
     }
@@ -66,12 +58,10 @@ export async function completeOAuthRedirect(url: string): Promise<AuthState> {
     };
   }
 
-  const accessToken = params.get('access_token');
-  const refreshToken = params.get('refresh_token');
-  if (accessToken && refreshToken) {
+  if (!native && redirect.kind === 'tokens') {
     const response = await supabase.auth.setSession({
-      access_token: accessToken,
-      refresh_token: refreshToken,
+      access_token: redirect.accessToken,
+      refresh_token: redirect.refreshToken,
     });
     if (response.error) {
       throw response.error;
@@ -123,6 +113,8 @@ export async function signUpWithEmail(email: string, password: string): Promise<
     throw new Error('Auth is unavailable until Supabase is configured.');
   }
 
+  // Native sign-up also uses PKCE when email confirmation is enabled.
+  prepareNativeOAuthCrypto();
   const response = await supabase.auth.signUp({ email, password });
   if (response.error) {
     throw response.error;
@@ -136,6 +128,8 @@ export async function signInWithOAuthProvider(provider: SocialAuthProvider): Pro
   }
 
   const redirectTo = oauthRedirectTo();
+  const native = Platform.OS !== 'web';
+  if (native) prepareNativeOAuthCrypto();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
     options: {
@@ -152,12 +146,14 @@ export async function signInWithOAuthProvider(provider: SocialAuthProvider): Pro
     throw new Error('Could not start Google sign-in.');
   }
 
+  // Fail closed rather than opening a handoff with a plain/missing challenge.
+  if (native) assertNativePkceHandoff(data.url, redirectTo, data.flowId);
   const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   if (result.type !== 'success' || !result.url) {
     return { session: null, user: null };
   }
 
-  return completeOAuthRedirect(result.url);
+  return completeOAuthRedirect(result.url, redirectTo, data.flowId ?? undefined);
 }
 
 export async function signOut(): Promise<void> {

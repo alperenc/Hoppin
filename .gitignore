@@ -10,3 +10,24 @@ node_modules/
 .vercel
 .env*.local
 supabase/.temp/
+
+# Generated native projects and machine-local build caches
+/ios/
+/android/
+/.gradle-home/
+
+# Local signed and offline builds (kept outside Gradle outputs)
+/artifacts/
+
+# Local QA evidence and generated native module outputs
+.DS_Store
+__pycache__/
+/docs/qa/
+/modules/*/android/build/
+/modules/*/ios/build/
+*.apk
+*.ipa
+*.jks
+*.keystore
+*.mobileprovision
+*.p12

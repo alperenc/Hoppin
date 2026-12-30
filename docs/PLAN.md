@@ -1,5 +1,13 @@
 # Hoppin Execution Plan
 
+## Cross-platform release
+
+- Expo SDK 58 app with platform-specific iOS and Android navigation, adaptive phone/foldable layouts and automatic light/dark themes.
+- Eleven experience categories, category-aware stamp creation, discovery and ordered trails. Beer stays on the legacy check-in table; other experiences use the additive schema in migrations 0010 and 0011.
+- Category-specific brand art, an editorial web experience, and a post-save beer ritual with selected beer/style artwork and manual or supported hinge input. Local sample data remains separate from real accounts.
+- Native OAuth uses a validated PKCE redirect; exact native and web redirect URIs must be configured in Supabase.
+- Personal device builds are documented in [DEVICE_BUILDS.md](DEVICE_BUILDS.md). Full store submission, credentialed OAuth acceptance, and physical Android foldable verification remain distinct follow-up gates.
+
 ## What is built now
 - Seeded follow-first social model:
   - Profiles and follows in `src/lib/hoppin.ts`

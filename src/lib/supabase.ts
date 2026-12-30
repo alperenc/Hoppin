@@ -1,3 +1,4 @@
+import 'react-native-url-polyfill/auto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
@@ -30,6 +31,7 @@ const authOptions =
       }
     : {
         storage: AsyncStorage,
+        flowType: 'pkce' as const,
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,

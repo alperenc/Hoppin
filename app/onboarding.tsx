@@ -1,7 +1,11 @@
+import { JourneyWordmark } from '@/src/components/JourneyWordmark';
+import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme';
+import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Platform, ActivityIndicator, Image, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Beer, Compass, MapPinned, Sparkles, Trophy, UsersRound } from 'lucide-react-native';
+import { Stamp, Compass, MapPinned, Sparkles, Trophy, UsersRound } from 'lucide-react-native';
 import {
   getCurrentProfile,
   getPassportSummary,
@@ -22,16 +26,15 @@ const roleOptions = [
   {
     key: false,
     label: 'Explorer',
-    caption: 'Track trips, save beers, follow locals.',
+    caption: 'Track trips, save favorites, follow locals.',
   },
   {
     key: true,
     label: 'Creator',
-    caption: 'Build an audience around your beer trail.',
+    caption: 'Build an audience around your trails.',
   },
 ] as const;
 
-const formatBeerStyle = (style: string) => style.slice(0, 1).toUpperCase() + style.slice(1);
 const allowedPostOnboardingRoutes = new Set(['/checkin', '/home', '/discover', '/profile', '/passport']);
 
 const normalizeReturnTo = (value: string | string[] | undefined) => {
@@ -43,6 +46,8 @@ const normalizeReturnTo = (value: string | string[] | undefined) => {
 };
 
 export default function Onboarding() {
+  const { theme, styles } = useThemedStyles(makeStyles);
+  const adaptive = useAdaptiveScreen('standalone', 820);
   const router = useRouter();
   const params = useLocalSearchParams<{ returnTo?: string | string[] }>();
   const postOnboardingDestination = normalizeReturnTo(params.returnTo);
@@ -210,9 +215,9 @@ export default function Onboarding() {
   const previewStops = latestTrip?.checkinCount ?? summary?.checkinsCount ?? 0;
   const previewStopsLabel = previewStops > 0 ? `${previewStops} ${previewStops === 1 ? 'stop' : 'stops'}` : 'No stops yet';
   const highlightItems = [
-    { label: `${stampCount} city ${stampCount === 1 ? 'stamp' : 'stamps'}`, Icon: MapPinned, color: '#22c55e' },
-    { label: `${summary?.checkinsCount ?? 0} beer ${summary?.checkinsCount === 1 ? 'check-in' : 'check-ins'}`, Icon: Beer, color: '#f59e0b' },
-    { label: `${followedIds.length} ${followedIds.length === 1 ? 'person' : 'people'} followed`, Icon: UsersRound, color: '#38bdf8' },
+    { label: `${stampCount} city ${stampCount === 1 ? 'stamp' : 'stamps'}`, Icon: MapPinned, color: theme.primary },
+    { label: `${summary?.checkinsCount ?? 0} ${summary?.checkinsCount === 1 ? 'check-in' : 'check-ins'}`, Icon: Stamp, color: theme.accent },
+    { label: `${followedIds.length} ${followedIds.length === 1 ? 'person' : 'people'} followed`, Icon: UsersRound, color: theme.link },
   ];
 
   if (routeError) {
@@ -230,33 +235,35 @@ export default function Onboarding() {
   if (isLoading) {
     return (
       <View style={styles.loadingWrap}>
-        <ActivityIndicator size="large" color="#60a5fa" />
+        <ActivityIndicator size="large" color={theme.link} />
       </View>
     );
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} style={styles.container} contentContainerStyle={[styles.content, adaptive.contentStyle]} onLayout={adaptive.onLayout}>
       <View style={styles.hero}>
+        <JourneyWordmark width={Math.max(100,Math.min(adaptive.availableWidth - 48, 264))}/>
+        {Platform.OS === "web" ? <Image source={require("@/assets/editorial/city-walk.jpg")} style={{width:"100%",height:adaptive.twoPane?240:150,borderRadius:16}} accessibilityLabel="Illustrative city street at golden hour"/> : null}
         <View style={styles.heroCopy}>
           <View style={styles.kickerRow}>
-            <Sparkles color="#f59e0b" size={16} />
-            <Text style={styles.kicker}>Beer passport starts here</Text>
+            <Sparkles color={theme.accent} size={16} />
+            <Text style={styles.kicker}>Your passport starts here</Text>
           </View>
-          <Text style={styles.title}>Turn every pour into a place worth revisiting.</Text>
+          <Text accessibilityRole="header" style={styles.title}>Collect moments. Discover places.</Text>
           <Text style={styles.subtitle}>
-            Pick your first people to follow, collect city stamps, and build a feed around beer trips you actually want to take.
+            Find favorites, stamp your passport, and share your trails.
           </Text>
         </View>
 
         <View style={styles.passportPreview}>
           <View style={styles.passportHeader}>
-            <View>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.previewLabel}>{latestTrip ? 'Latest city trail' : 'Next city trail'}</Text>
               <Text style={styles.previewTitle}>{previewCity}</Text>
             </View>
             <View style={styles.previewBadge}>
-              <Trophy color="#f8fafc" size={16} />
+              <Trophy color={theme.onPrimary} size={16} />
               <Text style={styles.previewBadgeText}>{previewStopsLabel}</Text>
             </View>
           </View>
@@ -268,8 +275,8 @@ export default function Onboarding() {
             <View style={[styles.routeDot, styles.routeDotFinal]} />
           </View>
           <View style={styles.previewFooter}>
-            <Text style={styles.previewMeta}>{previewCountry ? `${previewCity}, ${previewCountry}` : 'Stamp your first pour'}</Text>
-            <Text style={styles.previewMeta}>{summary?.topStyles[0] ? `Top style: ${formatBeerStyle(summary.topStyles[0].style)}` : 'No style yet'}</Text>
+            <Text style={styles.previewMeta}>{previewCountry ? `${previewCity}, ${previewCountry}` : 'Add your first stamp'}</Text>
+            <Text style={styles.previewMeta}>{'Your experiences'}</Text>
           </View>
         </View>
       </View>
@@ -283,24 +290,26 @@ export default function Onboarding() {
         ))}
       </View>
 
-      <Text style={styles.sectionTitle}>Claim your profile</Text>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Claim your profile</Text>
       <View style={styles.identityCard}>
-        <TextInput
+        <TextInput keyboardAppearance={theme.isDark ? "dark" : "light"}
           autoCapitalize="words"
           editable={!saving}
+          accessibilityLabel="Display name"
           placeholder="Display name"
-          placeholderTextColor="#64748b"
+          placeholderTextColor={theme.placeholder}
           style={styles.identityInput}
           value={displayName}
           onChangeText={setDisplayName}
         />
         <View style={styles.handleRow}>
           <Text style={styles.handlePrefix}>@</Text>
-          <TextInput
+          <TextInput keyboardAppearance={theme.isDark ? "dark" : "light"}
             autoCapitalize="none"
             editable={!saving}
+            accessibilityLabel="Profile handle"
             placeholder="handle"
-            placeholderTextColor="#64748b"
+            placeholderTextColor={theme.placeholder}
             style={[styles.identityInput, styles.handleInput]}
             value={username}
             onChangeText={setUsername}
@@ -308,13 +317,14 @@ export default function Onboarding() {
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>Choose your starting lane</Text>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Choose your starting lane</Text>
       <View style={styles.roleGrid}>
         {roleOptions.map((option) => {
           const active = isCreator === option.key;
           return (
             <TouchableOpacity
               key={option.label}
+              accessibilityState={{selected:active}}
               style={[styles.roleCard, active ? styles.roleCardActive : undefined]}
               onPress={() => {
                 setIsCreator(option.key);
@@ -322,7 +332,7 @@ export default function Onboarding() {
               disabled={saving}
             >
               <View style={[styles.roleIconWrap, active ? styles.roleIconWrapActive : undefined]}>
-                {option.key ? <UsersRound color={active ? '#071022' : '#38bdf8'} size={20} /> : <Compass color={active ? '#071022' : '#22c55e'} size={20} />}
+                {option.key ? <UsersRound color={active ? theme.onLinkContainer : theme.link} size={20} /> : <Compass color={active ? theme.onLinkContainer : theme.primary} size={20} />}
               </View>
               <Text style={[styles.roleLabel, active ? styles.roleLabelActive : undefined]}>{option.label}</Text>
               <Text style={[styles.roleCaption, active ? styles.roleCaptionActive : undefined]}>{option.caption}</Text>
@@ -333,11 +343,11 @@ export default function Onboarding() {
 
       <View style={styles.sectionHeader}>
         <View>
-          <Text style={styles.sectionTitle}>Seed your feed</Text>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Choose people to follow</Text>
           <Text style={styles.sectionSubtitle}>{followedIds.length} selected</Text>
         </View>
         <View style={styles.progressPill}>
-          <UsersRound color="#38bdf8" size={16} />
+          <UsersRound color={theme.link} size={16} />
           <Text style={styles.progressText}>{followedIds.length} / {Math.max(1, creators.length)}</Text>
         </View>
       </View>
@@ -358,7 +368,7 @@ export default function Onboarding() {
                   <Text style={styles.profileHandle}>@{profile.username}</Text>
                   <Text style={styles.followState}>{profile.isCreator ? 'Creator' : 'Explorer'} | {selected ? 'in your first feed' : 'available to follow'}</Text>
                 </View>
-                <TouchableOpacity style={styles.followButton} onPress={() => toggleFollow(profile.id)} disabled={saving}>
+                <TouchableOpacity accessibilityLabel={selected ? `Unfollow ${profile.displayName}` : `Follow ${profile.displayName}`} accessibilityState={{selected}} style={styles.followButton} onPress={() => toggleFollow(profile.id)} disabled={saving}>
                   <Text style={styles.followButtonText}>{selected ? 'Following' : 'Follow'}</Text>
                 </TouchableOpacity>
               </View>
@@ -378,10 +388,10 @@ export default function Onboarding() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (theme: HoppinTheme) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
   },
   content: {
     padding: 16,
@@ -393,32 +403,32 @@ const styles = StyleSheet.create({
   },
   loadingWrap: {
     flex: 1,
-    backgroundColor: '#071022',
+    backgroundColor: theme.background,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 16,
   },
   errorTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 20,
     fontWeight: '800',
     marginBottom: 8,
     textAlign: 'center',
   },
   errorText: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     lineHeight: 20,
     marginBottom: 16,
     textAlign: 'center',
   },
   retryButton: {
-    backgroundColor: '#0ea5e9',
-    borderRadius: 8,
+    backgroundColor: theme.primary,
+    borderRadius: theme.radius,
     paddingHorizontal: 18,
     paddingVertical: 12,
   },
   retryText: {
-    color: '#f8fafc',
+    color: theme.onPrimary,
     fontWeight: '800',
   },
   hero: {
@@ -434,35 +444,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: theme.border,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    backgroundColor: '#0b1220',
+    backgroundColor: theme.surface,
   },
   kicker: {
-    color: '#facc15',
+    color: theme.accent,
     fontWeight: '700',
     fontSize: 12,
     textTransform: 'uppercase',
   },
   title: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 34,
     lineHeight: 40,
     fontWeight: '800',
   },
   subtitle: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     fontSize: 15,
     lineHeight: 22,
   },
   passportPreview: {
-    borderRadius: 8,
+    borderRadius: theme.radius,
     padding: 16,
-    backgroundColor: '#0f172a',
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: '#1f3a5f',
+    borderColor: theme.border,
   },
   passportHeader: {
     flexDirection: 'row',
@@ -471,28 +481,29 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   previewLabel: {
-    color: '#93c5fd',
+    color: theme.link,
     fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
   previewTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontSize: 28,
     fontWeight: '800',
     marginTop: 2,
   },
   previewBadge: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#166534',
+    backgroundColor: theme.primary,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   previewBadgeText: {
-    color: '#f8fafc',
+    color: theme.onPrimary,
     fontWeight: '700',
   },
   routeLine: {
@@ -503,21 +514,21 @@ const styles = StyleSheet.create({
   routeDot: {
     width: 16,
     height: 16,
-    borderRadius: 8,
-    backgroundColor: '#38bdf8',
+    borderRadius: theme.radius,
+    backgroundColor: theme.primary,
     borderWidth: 3,
-    borderColor: '#0f172a',
+    borderColor: theme.border,
   },
   routeDotActive: {
-    backgroundColor: '#f59e0b',
+    backgroundColor: theme.accentContainer,
   },
   routeDotFinal: {
-    backgroundColor: '#22c55e',
+    backgroundColor: theme.primary,
   },
   routeSegment: {
     flex: 1,
     height: 3,
-    backgroundColor: '#334155',
+    backgroundColor: theme.surfaceMuted,
   },
   previewFooter: {
     flexDirection: 'row',
@@ -525,8 +536,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   previewMeta: {
-    color: '#cbd5e1',
-    backgroundColor: '#172554',
+    color: theme.secondaryText,
+    backgroundColor: theme.linkContainer,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -541,35 +552,35 @@ const styles = StyleSheet.create({
   highlightCard: {
     flex: 1,
     minHeight: 74,
-    borderRadius: 8,
-    backgroundColor: '#111827',
+    borderRadius: theme.radius,
+    backgroundColor: theme.surfaceRaised,
     borderWidth: 1,
-    borderColor: '#1f2937',
+    borderColor: theme.border,
     justifyContent: 'center',
     padding: 10,
     gap: 8,
   },
   highlightText: {
-    color: '#e5e7eb',
+    color: theme.secondaryText,
     fontWeight: '700',
     fontSize: 12,
   },
   identityCard: {
-    borderRadius: 8,
-    backgroundColor: '#0b1220',
+    borderRadius: theme.radius,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: '#1f2937',
+    borderColor: theme.border,
     gap: 10,
     marginBottom: 18,
     marginTop: 10,
     padding: 12,
   },
   identityInput: {
-    backgroundColor: '#111827',
-    borderColor: '#334155',
-    borderRadius: 8,
+    backgroundColor: theme.surfaceRaised,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
     borderWidth: 1,
-    color: '#f8fafc',
+    color: theme.text,
     minHeight: 48,
     paddingHorizontal: 12,
   },
@@ -579,21 +590,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   handlePrefix: {
-    color: '#38bdf8',
+    color: theme.link,
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: theme.heavyWeight,
     width: 18,
   },
   handleInput: {
     flex: 1,
   },
   sectionTitle: {
-    color: '#f8fafc',
+    color: theme.text,
     fontWeight: '800',
     fontSize: 17,
   },
   sectionSubtitle: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 4,
   },
   roleGrid: {
@@ -605,42 +616,42 @@ const styles = StyleSheet.create({
   roleCard: {
     flex: 1,
     minHeight: 124,
-    borderRadius: 8,
-    backgroundColor: '#111b34',
+    borderRadius: theme.radius,
+    backgroundColor: theme.surfaceRaised,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: theme.border,
     padding: 12,
     gap: 8,
   },
   roleCardActive: {
-    backgroundColor: '#f8fafc',
-    borderColor: '#f8fafc',
+    backgroundColor: theme.primaryContainer,
+    borderColor: theme.primary,
   },
   roleIconWrap: {
     width: 34,
     height: 34,
-    borderRadius: 8,
-    backgroundColor: '#0b1220',
+    borderRadius: theme.radius,
+    backgroundColor: theme.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   roleIconWrapActive: {
-    backgroundColor: '#dbeafe',
+    backgroundColor: theme.linkContainer,
   },
   roleLabel: {
-    color: '#f8fafc',
+    color: theme.text,
     fontWeight: '800',
     fontSize: 16,
   },
   roleLabelActive: {
-    color: '#071022',
+    color: theme.onPrimaryContainer,
   },
   roleCaption: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     lineHeight: 18,
   },
   roleCaptionActive: {
-    color: '#334155',
+    color: theme.secondaryText,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -655,12 +666,12 @@ const styles = StyleSheet.create({
     gap: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: theme.border,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   progressText: {
-    color: '#e2e8f0',
+    color: theme.text,
     fontWeight: '700',
   },
   creatorList: {
@@ -668,10 +679,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   profileRow: {
-    borderRadius: 8,
-    backgroundColor: '#0b1220',
+    borderRadius: theme.radius,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: '#172554',
+    borderColor: theme.border,
     padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -679,61 +690,61 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   profileRowSelected: {
-    borderColor: '#38bdf8',
-    backgroundColor: '#0f1f38',
+    borderColor: theme.borderStrong,
+    backgroundColor: theme.surfaceRaised,
   },
   avatar: {
     width: 44,
     height: 44,
-    borderRadius: 8,
-    backgroundColor: '#f59e0b',
+    borderRadius: theme.radius,
+    backgroundColor: theme.accentContainer,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: {
-    color: '#111827',
-    fontWeight: '900',
+    color: theme.onAccent,
+    fontWeight: theme.heavyWeight,
     fontSize: 20,
   },
   profileInfo: {
     flex: 1,
   },
   profileName: {
-    color: '#f8fafc',
+    color: theme.text,
     fontWeight: '700',
   },
   profileHandle: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 4,
   },
   followState: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     marginTop: 6,
     fontSize: 12,
   },
   followButton: {
-    borderRadius: 8,
+    borderRadius: theme.radius,
     borderWidth: 1,
-    borderColor: '#f59e0b',
+    borderColor: theme.borderStrong,
     paddingHorizontal: 12,
     paddingVertical: 8,
     minWidth: 92,
     alignItems: 'center',
   },
   followButtonText: {
-    color: '#f59e0b',
+    color: theme.accent,
     fontWeight: '700',
   },
   cta: {
-    backgroundColor: '#22c55e',
-    borderRadius: 8,
+    backgroundColor: theme.primary,
+    borderRadius: theme.radius,
     alignItems: 'center',
     padding: 14,
     marginBottom: 12,
   },
   ctaText: {
-    color: '#052e16',
-    fontWeight: '900',
+    color: theme.onPrimary,
+    fontWeight: theme.heavyWeight,
   },
   disabled: {
     opacity: 0.6,
@@ -742,15 +753,15 @@ const styles = StyleSheet.create({
     marginTop: 4,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#334155',
-    borderRadius: 8,
+    borderColor: theme.border,
+    borderRadius: theme.radius,
     padding: 12,
   },
   secondaryText: {
-    color: '#e2e8f0',
+    color: theme.text,
   },
   empty: {
-    color: '#94a3b8',
+    color: theme.secondaryText,
     textAlign: 'center',
     marginBottom: 16,
   },

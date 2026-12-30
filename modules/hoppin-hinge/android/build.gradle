@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'expo.modules.hoppinhinge'
+version = '0.1.0'
+android {
+  namespace 'expo.modules.hoppinhinge'
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}
+dependencies {
+  implementation 'androidx.window:window:1.5.1'
+}

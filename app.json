@@ -3,24 +3,31 @@
     "name": "Hoppin",
     "slug": "hoppin",
     "scheme": "hoppin",
-    "version": "0.0.1",
-    "orientation": "portrait",
+    "version": "0.1.0",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "splash": {
-      "backgroundColor": "#0b1220",
+      "backgroundColor": "#F6F4ED",
       "resizeMode": "contain"
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.hoppin.app"
+      "bundleIdentifier": "com.hoppin.app",
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png",
+        "tinted": "./assets/icon-tinted.png"
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0b1220"
+        "backgroundColor": "#165745",
+        "monochromeImage": "./assets/adaptive-icon-monochrome.png"
       },
       "package": "com.hoppin.app"
     },
@@ -29,14 +36,43 @@
       "output": "static"
     },
     "plugins": [
-      ["expo-router"],
-      ["expo-location", { "locationAlwaysAndWhenInUsePermission": "Allow Hoppin to suggest nearby bars and venues." }],
-      ["expo-camera", { "cameraPermission": "Allow Hoppin to scan beer labels and can codes." }]
-    ],
-    "extra": {
-      "eas": {
-        "projectId": "hoppin-passport"
-      }
-    }
+      [
+        "expo-router"
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Hoppin to suggest nearby places for your passport."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Hoppin to scan beer labels and capture your experiences.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Hoppin to use photos you choose for your profile and passport.",
+          "cameraPermission": "Allow Hoppin to take a passport photo.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "backgroundColor": "#F6F4ED",
+          "imageWidth": 200,
+          "dark": {
+            "image": "./assets/splash-dark.png",
+            "backgroundColor": "#111C18"
+          }
+        }
+      ]
+    ]
   }
 }
