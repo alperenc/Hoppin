@@ -6,7 +6,7 @@ import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme'
 import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppTouchable as TouchableOpacity, AppControl } from '@/src/components/AppTouchable';
 import { Link, useFocusEffect } from 'expo-router';
 import { BadgeCheck, Beer, ChevronRight, Compass, MapPin, Search, Sparkles, UserPlus, UsersRound } from 'lucide-react-native';
 import { useWebPullToRefresh } from '@/src/components/useWebPullToRefresh';
@@ -62,7 +62,7 @@ function PersonCard({ followedIds, followerIds, onToggleFollow, profile, busy }:
           </View>
         </TouchableOpacity>
       </Link>
-      <TouchableOpacity
+      <AppControl
         accessibilityLabel={followed ? `Unfollow ${profile.displayName}` : `Follow ${profile.displayName}`} accessibilityState={{selected:followed,busy}} disabled={busy}
         onPress={() => onToggleFollow(profile.id)}
         style={[styles.followButton, followed ? styles.followingButton : undefined]}
@@ -70,7 +70,7 @@ function PersonCard({ followedIds, followerIds, onToggleFollow, profile, busy }:
         <Text style={[styles.followButtonText, followed ? styles.followingButtonText : undefined]}>
           {mutual ? 'Mutual' : followed ? 'Following' : follower ? 'Follow back' : 'Follow'}
         </Text>
-      </TouchableOpacity>
+      </AppControl>
     </View>
   );
 }
@@ -342,9 +342,9 @@ export default function Discover() {
           <Text style={styles.emptyTitle}>No stamps or trails to discover yet.</Text>
           <Text style={styles.emptyText}>Try another category or search, or create a trail of your own.</Text>
           <Link href="/trail/new" asChild>
-            <TouchableOpacity style={styles.emptyTrailAction}>
+            <AppControl style={styles.emptyTrailAction} testID="discover-empty-create-trail">
               <Text style={styles.emptyTrailActionText}>Create trail</Text>
-            </TouchableOpacity>
+            </AppControl>
           </Link>
         </View>
       ) : null}

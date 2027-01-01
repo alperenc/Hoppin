@@ -133,6 +133,26 @@ final class HoppinInteractionUITests: XCTestCase {
         try capture("google-native-cancelled", audit: false)
     }
 
+    @MainActor func testOfflineCompactControlAlignment() throws {
+        try offlineStart()
+        tap("Coffee")
+        let create = wait("passport-empty-create-trail")
+        for _ in 0..<8 where !create.isHittable { app.swipeUp() }
+        XCTAssertTrue(create.isHittable)
+        XCTAssertGreaterThanOrEqual(create.frame.height, 44)
+        try capture("passport-create-trail-alignment", audit: false)
+        tap("passport-empty-create-trail")
+        _ = wait("Create a trail")
+        tap("Close trail composer")
+        tap("Trails")
+        let country = wait("country-filter-all")
+        for _ in 0..<8 where !country.isHittable { app.swipeUp() }
+        XCTAssertTrue(country.isHittable)
+        XCTAssertGreaterThanOrEqual(country.frame.height, 44)
+        try capture("trails-country-filter-alignment", audit: false)
+        tap("country-filter-all")
+    }
+
     @MainActor func testOfflineCoreScreens() throws {
         try offlineStart()
         try capture("passport")

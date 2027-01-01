@@ -3,7 +3,7 @@ import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme'
 import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useEffect, useState } from 'react';
 import { Platform, ActivityIndicator, Image, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppTouchable as TouchableOpacity, AppControl } from '@/src/components/AppTouchable';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Stamp, Compass, MapPinned, Sparkles, Trophy, UsersRound } from 'lucide-react-native';
 import {
@@ -225,9 +225,9 @@ export default function Onboarding() {
       <View style={styles.loadingWrap}>
         <Text style={styles.errorTitle}>Could not load onboarding</Text>
         <Text style={styles.errorText}>Your session is active, but Hoppin could not load your starting state.</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={retryRouteLoad}>
+        <AppControl style={styles.retryButton} onPress={retryRouteLoad}>
           <Text style={styles.retryText}>Retry</Text>
-        </TouchableOpacity>
+        </AppControl>
       </View>
     );
   }
@@ -368,22 +368,22 @@ export default function Onboarding() {
                   <Text style={styles.profileHandle}>@{profile.username}</Text>
                   <Text style={styles.followState}>{profile.isCreator ? 'Creator' : 'Explorer'} | {selected ? 'in your first feed' : 'available to follow'}</Text>
                 </View>
-                <TouchableOpacity accessibilityLabel={selected ? `Unfollow ${profile.displayName}` : `Follow ${profile.displayName}`} accessibilityState={{selected}} style={styles.followButton} onPress={() => toggleFollow(profile.id)} disabled={saving}>
+                <AppControl accessibilityLabel={selected ? `Unfollow ${profile.displayName}` : `Follow ${profile.displayName}`} accessibilityState={{selected}} style={styles.followButton} onPress={() => toggleFollow(profile.id)} disabled={saving}>
                   <Text style={styles.followButtonText}>{selected ? 'Following' : 'Follow'}</Text>
-                </TouchableOpacity>
+                </AppControl>
               </View>
             );
           })}
         </View>
       )}
 
-      <TouchableOpacity style={[styles.cta, saving ? styles.disabled : undefined]} onPress={completeOnboarding} disabled={saving}>
+      <AppControl style={[styles.cta, saving ? styles.disabled : undefined]} onPress={completeOnboarding} disabled={saving}>
         <Text style={styles.ctaText}>{saving ? 'Saving...' : 'Start my passport'}</Text>
-      </TouchableOpacity>
+      </AppControl>
 
-      <TouchableOpacity style={[styles.secondaryCta]} onPress={shareWithFriends}>
+      <AppControl style={[styles.secondaryCta]} onPress={shareWithFriends}>
         <Text style={styles.secondaryText}>Invite friends</Text>
-      </TouchableOpacity>
+      </AppControl>
     </ScrollView>
   );
 }

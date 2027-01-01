@@ -1,3 +1,4 @@
+import { centeredControlLayout, nativeTouchTarget } from "@/src/lib/controlLayout";
 import { useHoppinTheme } from "@/src/components/hoppinTheme";
 import { forwardRef, type ComponentProps, type ComponentRef } from 'react';
 import { Platform, Pressable, TouchableOpacity as RNTouchable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
@@ -10,11 +11,7 @@ export const AppTouchable = forwardRef<ComponentRef<typeof RNTouchable>, Props>(
 }, ref) {
   const theme = useHoppinTheme();
   const resolved = StyleSheet.flatten(style);
-  const minimum = Platform.OS === 'android' ? 48 : 44;
-  const target = Platform.OS === 'web' ? undefined : {
-    minWidth: Math.max(minimum, typeof resolved?.minWidth === 'number' ? resolved.minWidth : minimum),
-    minHeight: Math.max(minimum, typeof resolved?.minHeight === 'number' ? resolved.minHeight : minimum),
-  };
+  const target = nativeTouchTarget(Platform.OS, resolved);
   if (Platform.OS === 'android') {
     return (
       <Pressable
@@ -39,4 +36,15 @@ export const AppTouchable = forwardRef<ComponentRef<typeof RNTouchable>, Props>(
       style={[style, target]}
     >{children}</RNTouchable>
   );
+});
+
+/** A compact action or filter, not a content card or list row. Center the
+ * content within the accessibility-sized target, including when it grows
+ * beyond its intrinsic padding. Callers can still choose row/stack layout. */
+export const AppControl = forwardRef<ComponentRef<typeof RNTouchable>, Props>(function AppControl({ style, ...props }, ref) {
+  return <AppTouchable {...props} ref={ref} style={[controlStyles.centered, style]} />;
+});
+
+const controlStyles = StyleSheet.create({
+  centered: centeredControlLayout,
 });

@@ -7,7 +7,7 @@ import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme'
 import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Keyboard, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppControl } from '@/src/components/AppTouchable';
 import { Stack, useRouter } from 'expo-router';
 import { ArrowDown, ArrowLeft, ArrowUp, MapPin, Pencil, Trash2 } from 'lucide-react-native';
 import {
@@ -252,7 +252,7 @@ export function TrailDetailPanel({ trailId, embedded = false, compactDetail = fa
       <View style={styles.loadingWrap}>
         <Text style={styles.errorTitle}>Could not load trail</Text>
         <Text style={styles.errorText}>Your session is active, but Hoppin could not load the trail state.</Text>
-        <TouchableOpacity
+        <AppControl
           style={styles.secondaryButton}
           onPress={() => {
             setIsRouteReady(false);
@@ -262,7 +262,7 @@ export function TrailDetailPanel({ trailId, embedded = false, compactDetail = fa
           }}
         >
           <Text style={styles.secondaryButtonText}>Retry</Text>
-        </TouchableOpacity>
+        </AppControl>
       </View>
     );
   }
@@ -279,41 +279,41 @@ export function TrailDetailPanel({ trailId, embedded = false, compactDetail = fa
     return (
       <View style={styles.loadingWrap}>
         <Text style={styles.emptyTitle}>Trail not found.</Text>
-        <TouchableOpacity style={styles.secondaryButton} onPress={() => embedded && !compactDetail ? void load() : embedded ? onClose?.() : router.replace('/passport')}>
+        <AppControl style={styles.secondaryButton} onPress={() => embedded && !compactDetail ? void load() : embedded ? onClose?.() : router.replace('/passport')}>
           <Text style={styles.secondaryButtonText}>{embedded && !compactDetail ? 'Retry' : 'Back to Trails'}</Text>
-        </TouchableOpacity>
+        </AppControl>
       </View>
     );
   }
 
   return (
     <ScrollView contentInsetAdjustmentBehavior={embedded ? "never" : "automatic"} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} style={styles.container} contentContainerStyle={embedded ? [styles.embeddedContent] : [styles.content, adaptive.contentStyle]} onLayout={adaptive.onLayout}>
-      {!embedded && adaptive.native && <Stack.Screen options={{ title: Platform.OS === "ios" ? trail.title : "Trail", headerLargeTitle: Platform.OS === "ios", ...(router.canGoBack() ? {} : { headerLeft: () => <TouchableOpacity accessibilityLabel="Back to Trails" onPress={() => dismissTask(router, "/passport")} style={{justifyContent:"center",alignItems:"center"}}><ArrowLeft color={theme.text} size={22}/></TouchableOpacity> }), headerRight: isOwner ? () => <TouchableOpacity accessibilityLabel={isEditing ? "Cancel editing" : "Edit trail"} style={{ paddingHorizontal: 8, justifyContent: "center", alignItems: "center" }} onPress={toggleEdit} disabled={isSaving}><Text style={{ fontSize: 16, color: theme.primary, fontWeight: "600" }}>{isEditing ? "Cancel" : "Edit"}</Text></TouchableOpacity> : undefined }} />}
+      {!embedded && adaptive.native && <Stack.Screen options={{ title: Platform.OS === "ios" ? trail.title : "Trail", headerLargeTitle: Platform.OS === "ios", ...(router.canGoBack() ? {} : { headerLeft: () => <AppControl accessibilityLabel="Back to Trails" onPress={() => dismissTask(router, "/passport")} style={{justifyContent:"center",alignItems:"center"}}><ArrowLeft color={theme.text} size={22}/></AppControl> }), headerRight: isOwner ? () => <AppControl accessibilityLabel={isEditing ? "Cancel editing" : "Edit trail"} style={{ paddingHorizontal: 8, justifyContent: "center", alignItems: "center" }} onPress={toggleEdit} disabled={isSaving}><Text style={{ fontSize: 16, color: theme.primary, fontWeight: "600" }}>{isEditing ? "Cancel" : "Edit"}</Text></AppControl> : undefined }} />}
       {embedded ? (
         <View style={styles.inlineHeader}>
-          {compactDetail ? <TouchableOpacity accessibilityLabel="Back to Trails" style={styles.iconButton} onPress={onClose}>
+          {compactDetail ? <AppControl accessibilityLabel="Back to Trails" style={styles.iconButton} onPress={onClose}>
             <ArrowLeft color={theme.text} size={22}/>
-          </TouchableOpacity> : null}
+          </AppControl> : null}
           <Text accessibilityRole="header" style={[styles.title, styles.inlineTitle]}>{trail.title}</Text>
-          {isOwner ? <TouchableOpacity accessibilityLabel={isEditing ? "Cancel editing" : "Edit trail"} onPress={toggleEdit} disabled={isSaving} style={styles.inlineEdit}>
+          {isOwner ? <AppControl accessibilityLabel={isEditing ? "Cancel editing" : "Edit trail"} onPress={toggleEdit} disabled={isSaving} style={styles.inlineEdit}>
             <Text style={styles.inlineEditText}>{isEditing ? "Cancel" : "Edit"}</Text>
-          </TouchableOpacity> : null}
+          </AppControl> : null}
         </View>
       ) : (
         <View style={[styles.topRow, adaptive.native && !isEditing && {display: "none"}]}>
           {!adaptive.native ? (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" style={styles.iconButton} onPress={() => dismissTask(router, '/passport')}>
+            <AppControl accessibilityRole="button" accessibilityLabel="Back" style={styles.iconButton} onPress={() => dismissTask(router, '/passport')}>
               <ArrowLeft color={theme.secondaryText} size={20} />
-            </TouchableOpacity>
+            </AppControl>
           ) : <View />}
           {isOwner && (!adaptive.native || isEditing) ? (
             <View style={styles.ownerActions}>
-              {!adaptive.native ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Edit trail" style={styles.iconButton} onPress={toggleEdit} disabled={isSaving}>
+              {!adaptive.native ? <AppControl accessibilityRole="button" accessibilityLabel="Edit trail" style={styles.iconButton} onPress={toggleEdit} disabled={isSaving}>
                 <Pencil color={theme.link} size={18} />
-              </TouchableOpacity> : null}
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete trail" style={styles.iconButton} onPress={deleteCurrentTrail} disabled={isSaving}>
+              </AppControl> : null}
+              <AppControl accessibilityRole="button" accessibilityLabel="Delete trail" style={styles.iconButton} onPress={deleteCurrentTrail} disabled={isSaving}>
                 <Trash2 color={theme.danger} size={18} />
-              </TouchableOpacity>
+              </AppControl>
             </View>
           ) : null}
         </View>
@@ -337,7 +337,7 @@ export function TrailDetailPanel({ trailId, embedded = false, compactDetail = fa
               {privacyOptions.map((option) => {
                 const active = draftPrivacy === option;
                 return (
-                  <TouchableOpacity
+                  <AppControl
                     key={option}
                     accessibilityState={{selected:active}}
                     style={[styles.privacyChip, active ? styles.privacyChipActive : undefined]}
@@ -346,13 +346,13 @@ export function TrailDetailPanel({ trailId, embedded = false, compactDetail = fa
                     <Text style={[styles.privacyChipText, active ? styles.privacyChipTextActive : undefined]}>
                       {checkinVisibilityLabel(option)}
                     </Text>
-                  </TouchableOpacity>
+                  </AppControl>
                 );
               })}
             </View>
-            <TouchableOpacity style={[styles.saveButton, !hasChanges ? styles.disabledButton : undefined]} onPress={saveEdits} disabled={!hasChanges || isSaving}>
+            <AppControl style={[styles.saveButton, !hasChanges ? styles.disabledButton : undefined]} onPress={saveEdits} disabled={!hasChanges || isSaving}>
               <Text style={styles.saveButtonText}>{isSaving ? 'Saving...' : 'Save changes'}</Text>
-            </TouchableOpacity>
+            </AppControl>
           </>
         ) : (
           <>
@@ -385,24 +385,24 @@ export function TrailDetailPanel({ trailId, embedded = false, compactDetail = fa
               </View>
               {isOwner && isEditing ? (
                 <View style={[styles.itemActions, adaptive.narrow && styles.compactItemActions]}>
-                  <TouchableOpacity accessibilityRole="button" accessibilityLabel="Move stop up" disabled={isSaving || index === 0} style={[styles.smallIconButton, index === 0 && { opacity: 0.35 }]} onPress={() => moveItem(index, -1)}>
+                  <AppControl accessibilityRole="button" accessibilityLabel="Move stop up" disabled={isSaving || index === 0} style={[styles.smallIconButton, index === 0 && { opacity: 0.35 }]} onPress={() => moveItem(index, -1)}>
                     <ArrowUp color={theme.secondaryText} size={15} />
-                  </TouchableOpacity>
-                  <TouchableOpacity accessibilityRole="button" accessibilityLabel="Move stop down" disabled={isSaving || index === trail.items.length - 1} style={[styles.smallIconButton, index === trail.items.length - 1 && { opacity: 0.35 }]} onPress={() => moveItem(index, 1)}>
+                  </AppControl>
+                  <AppControl accessibilityRole="button" accessibilityLabel="Move stop down" disabled={isSaving || index === trail.items.length - 1} style={[styles.smallIconButton, index === trail.items.length - 1 && { opacity: 0.35 }]} onPress={() => moveItem(index, 1)}>
                     <ArrowDown color={theme.secondaryText} size={15} />
-                  </TouchableOpacity>
-                  <TouchableOpacity accessibilityRole="button" accessibilityLabel="Remove stop" style={styles.smallIconButton} onPress={() => removeItem(item.id)} disabled={isSaving}>
+                  </AppControl>
+                  <AppControl accessibilityRole="button" accessibilityLabel="Remove stop" style={styles.smallIconButton} onPress={() => removeItem(item.id)} disabled={isSaving}>
                     <Trash2 color={theme.danger} size={15} />
-                  </TouchableOpacity>
+                  </AppControl>
                 </View>
               ) : null}
             </View>
           ))
         )}
       </View>
-      {embedded && isOwner && isEditing ? <TouchableOpacity accessibilityLabel="Delete trail" onPress={deleteCurrentTrail} disabled={isSaving} style={styles.inlineDelete}>
+      {embedded && isOwner && isEditing ? <AppControl accessibilityLabel="Delete trail" onPress={deleteCurrentTrail} disabled={isSaving} style={styles.inlineDelete}>
         <Trash2 color={theme.danger} size={19}/><Text style={styles.inlineDeleteText}>Delete trail</Text>
-      </TouchableOpacity> : null}
+      </AppControl> : null}
     </ScrollView>
   );
 }

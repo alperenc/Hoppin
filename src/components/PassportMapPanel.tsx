@@ -1,7 +1,7 @@
 import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppControl } from '@/src/components/AppTouchable';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { MapPin } from 'lucide-react-native';
@@ -178,13 +178,13 @@ export function PassportMapPanel({
         <Text style={styles.locationCopy}>
           Let Hoppin remember your map start, then your stamps will take over as the passport fills in.
         </Text>
-        <TouchableOpacity
+        <AppControl
           style={[styles.locationButton, isLocatingMap ? styles.disabledButton : undefined]}
           onPress={requestMapLocation}
           disabled={isLocatingMap}
         >
           <Text style={styles.locationButtonText}>{isLocatingMap ? 'Finding your area...' : 'Use my location'}</Text>
-        </TouchableOpacity>
+        </AppControl>
         {locationPromptMessage ? <Text style={styles.locationMessage}>{locationPromptMessage}</Text> : null}
       </View>
     );
