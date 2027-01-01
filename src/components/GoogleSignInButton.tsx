@@ -1,5 +1,5 @@
 import { Image, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { AppTouchable } from './AppTouchable';
+import { AppControl } from './AppTouchable';
 import { useHoppinTheme } from './hoppinTheme';
 
 // Google's unmodified, pre-approved pill assets include the current standard
@@ -26,11 +26,11 @@ export function GoogleSignInButton({ onPress, disabled, busy }: {
   const scale = Math.min(Math.max(1, fontScale), Math.max(1, (width - 88) / naturalWidth), 1.5);
   const source = artwork[ios ? 'ios' : 'androidWeb'][theme.isDark ? 'dark' : 'light'];
   return <View style={styles.container}>
-    <AppTouchable accessibilityLabel="Sign in with Google" accessibilityState={{busy}}
+    <AppControl accessibilityLabel="Sign in with Google" accessibilityState={{busy}}
       disabled={disabled || busy} onPress={onPress} style={styles.target}>
       <Image accessible={false} source={source} resizeMode="contain"
         style={{ width: naturalWidth * scale, height: naturalHeight * scale, maxWidth: '100%' }} />
-    </AppTouchable>
+    </AppControl>
     {busy ? <Text accessibilityLiveRegion="polite" style={{color: theme.secondaryText}}>Opening Google…</Text> : null}
   </View>;
 }

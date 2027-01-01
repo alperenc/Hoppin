@@ -10,7 +10,7 @@ import { BarcodeScanningResult, CameraView, useCameraPermissions } from 'expo-ca
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, Alert, View, Platform, Keyboard, KeyboardAvoidingView, Image as RNImage, useWindowDimensions } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppTouchable as TouchableOpacity, AppControl } from '@/src/components/AppTouchable';
 import { TaskCloseButton } from '@/src/components/TaskCloseButton';
 import { useTaskDismiss } from '@/src/components/useTaskDismiss';
 import { dismissTask } from '@/src/lib/taskNavigation';
@@ -731,7 +731,7 @@ export default function Checkin() {
       <View style={styles.loadingWrap}>
         <Text style={styles.errorTitle}>Could not load check-in</Text>
         <Text style={styles.errorText}>Your session is active, but Hoppin could not load the profile state.</Text>
-        <TouchableOpacity
+        <AppControl
           style={styles.retryButton}
           onPress={() => {
             setIsRouteReady(false);
@@ -740,7 +740,7 @@ export default function Checkin() {
           }}
         >
           <Text style={styles.retryText}>Retry</Text>
-        </TouchableOpacity>
+        </AppControl>
       </View>
     );
   }
@@ -765,18 +765,18 @@ export default function Checkin() {
         <ExperienceBadge category={category} />
         <Text accessibilityRole="header" style={styles.savedTitle}>{definition.celebration}</Text>
         <Text style={styles.savedText}>Your passport stamp is saved. {category === "beer" ? "Celebrate with a virtual pour, or add it to a trail." : "Another delicious stop on your map."}</Text>
-        {category === "beer" ? <TouchableOpacity style={styles.savedPrimary} onPress={() => {prepareVirtualPour(savedBeer);router.push('/pour-preview');}}>
+        {category === "beer" ? <AppControl style={styles.savedPrimary} onPress={() => {prepareVirtualPour(savedBeer);router.push('/pour-preview');}}>
           <Text style={styles.savedPrimaryText}>Celebrate with a virtual pour</Text>
-        </TouchableOpacity> : null}
-        <TouchableOpacity
+        </AppControl> : null}
+        <AppControl
           style={styles.savedSecondary}
           onPress={() => router.replace({ pathname: '/trail/new', params: { checkinId: savedCheckinId } })}
         >
           <Text style={styles.savedSecondaryText}>Add to trail</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.savedSecondary} onPress={() => dismissTask(router, '/home')}>
+        </AppControl>
+        <AppControl style={styles.savedSecondary} onPress={() => dismissTask(router, '/home')}>
           <Text style={styles.savedSecondaryText}>Back to Passport</Text>
-        </TouchableOpacity>
+        </AppControl>
       </ScrollView>
       </>
     );
@@ -785,9 +785,9 @@ export default function Checkin() {
   const saveFooter = (
     <View style={[styles.footer, {paddingLeft: inlineSave ? 0 : adaptive.contentStyle.paddingLeft, paddingRight: inlineSave ? 0 : adaptive.contentStyle.paddingRight, paddingBottom: Math.max(12, insets.bottom)}]}>
       {!readyToSave && !isSaving ? <Text accessibilityLiveRegion="polite" style={styles.requiredHint}>Add a name, city and country to save.</Text> : null}
-      <TouchableOpacity style={[styles.save, isSaving || !readyToSave ? styles.disabled : undefined]} onPress={handleSubmit} disabled={isSaving || !readyToSave}>
+      <AppControl style={[styles.save, isSaving || !readyToSave ? styles.disabled : undefined]} onPress={handleSubmit} disabled={isSaving || !readyToSave}>
         <Text style={styles.saveText}>{isSaving ? savePhase : 'Save stamp'}</Text>
-      </TouchableOpacity>
+      </AppControl>
     </View>
   );
 
@@ -813,20 +813,20 @@ export default function Checkin() {
             {photoUris.map((uri) => (
               <View style={styles.photoTile} key={uri}>
                 <RNImage source={{ uri }} style={styles.photoThumb} />
-                <TouchableOpacity
+                <AppControl
                   accessibilityLabel="Remove photo"
                   style={styles.photoRemove}
                   onPress={() => setPhotoUris((current) => current.filter((item) => item !== uri))}
                 >
                   <X color={theme.white} size={14} />
-                </TouchableOpacity>
+                </AppControl>
               </View>
             ))}
           </View>
         ) : null}
         <View style={styles.photoActions}>
-          {Platform.OS !== "web" ? <TouchableOpacity style={styles.photoButton} onPress={() => addPhoto(true)}><Camera size={20} color={theme.link} /><Text style={styles.photoButtonText}>Take photo</Text></TouchableOpacity> : null}
-          <TouchableOpacity style={styles.photoButton} onPress={() => addPhoto()}><ImagePlus size={20} color={theme.link}/><Text style={styles.photoButtonText}>Photo library</Text></TouchableOpacity>
+          {Platform.OS !== "web" ? <AppControl style={styles.photoButton} onPress={() => addPhoto(true)}><Camera size={20} color={theme.link} /><Text style={styles.photoButtonText}>Take photo</Text></AppControl> : null}
+          <AppControl style={styles.photoButton} onPress={() => addPhoto()}><ImagePlus size={20} color={theme.link}/><Text style={styles.photoButtonText}>Photo library</Text></AppControl>
         </View>
       </View>
       </View>
@@ -885,7 +885,7 @@ export default function Checkin() {
         </TouchableOpacity>
         {showStyles ? <View style={styles.chipRow}>
           {styleChoices.map((choice) => (
-            <TouchableOpacity
+            <AppControl
               key={choice}
               accessibilityState={{selected:style === choice}}
               style={[styles.chip, style === choice ? styles.chipActive : undefined]}
@@ -901,18 +901,18 @@ export default function Checkin() {
               }}
             >
               <Text style={[styles.chipText, style === choice ? styles.chipTextActive : undefined]}>{formatStyle(choice)}</Text>
-            </TouchableOpacity>
+            </AppControl>
           ))}
         </View> : null}
         <View style={styles.scanStrip}>
-          <TouchableOpacity style={styles.scanButton} onPress={openScanner} disabled={isResolvingBarcode}>
+          <AppControl style={styles.scanButton} onPress={openScanner} disabled={isResolvingBarcode}>
             <ScanBarcode color={theme.link} size={18} />
             <Text style={styles.scanButtonText}>{isResolvingBarcode ? 'Checking code...' : 'Scan can or label'}</Text>
-          </TouchableOpacity>
+          </AppControl>
           {scannedBarcode ? (
             <View style={styles.barcodePill}>
               <Text style={styles.barcodeText}>{scannedBarcode}</Text>
-              <TouchableOpacity
+              <AppControl
                 accessibilityLabel="Clear scanned barcode"
                 onPress={() => {
                   beerEditVersion.current += 1;
@@ -922,7 +922,7 @@ export default function Checkin() {
                 }}
               >
                 <X color={theme.link} size={15} />
-              </TouchableOpacity>
+              </AppControl>
             </View>
           ) : null}
         </View>
@@ -936,9 +936,9 @@ export default function Checkin() {
             />
             <View style={styles.scannerOverlay}>
               <Text style={styles.scannerText}>Center the can code</Text>
-              <TouchableOpacity style={styles.scannerClose} onPress={() => setIsScannerOpen(false)}>
+              <AppControl style={styles.scannerClose} onPress={() => setIsScannerOpen(false)}>
                 <Text style={styles.scannerCloseText}>Close</Text>
-              </TouchableOpacity>
+              </AppControl>
             </View>
           </View>
         ) : null}
@@ -950,7 +950,7 @@ export default function Checkin() {
         <TextInput keyboardAppearance={theme.isDark ? "dark" : "light"} accessibilityLabel={definition.nameLabel} returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => venueInput.current?.focus()} placeholder={`e.g. ${definition.example}`} placeholderTextColor={theme.placeholder} value={genericDraft.name} onChangeText={name=>changeGenericDraft({name})} style={[styles.heroInput,!genericDraft.name&&styles.heroInputEmpty]} />
         <TouchableOpacity accessibilityState={{expanded: showStyles}} style={styles.typeHeader} onPress={() => setShowStyles(current => !current)}><Text style={styles.sectionLabel}>{genericDraft.detail || definition.detailLabel + " (optional)"}</Text><Text style={styles.detailsAction}>{showStyles ? "Done" : "Choose"}</Text></TouchableOpacity>
         {showStyles ? <View style={styles.chipRow}>
-          {definition.choices.map(choice => <TouchableOpacity key={choice} accessibilityState={{ selected: genericDraft.detail === choice }} onPress={() => changeGenericDraft({detail:genericDraft.detail === choice ? '' : choice})} style={[styles.chip, genericDraft.detail === choice && styles.chipActive]}><Text style={[styles.chipText,genericDraft.detail === choice && styles.chipTextActive]}>{choice}</Text></TouchableOpacity>)}
+          {definition.choices.map(choice => <AppControl key={choice} accessibilityState={{ selected: genericDraft.detail === choice }} onPress={() => changeGenericDraft({detail:genericDraft.detail === choice ? '' : choice})} style={[styles.chip, genericDraft.detail === choice && styles.chipActive]}><Text style={[styles.chipText,genericDraft.detail === choice && styles.chipTextActive]}>{choice}</Text></AppControl>)}
         </View> : null}
       </View>
       )}
@@ -1024,13 +1024,13 @@ export default function Checkin() {
               })}
           </View>
         ) : null}
-        <TouchableOpacity
+        <AppControl
           style={styles.ghostButton}
           onPress={() => applyCurrentLocation('manual')}
           disabled={isLocating}
         >
           <Text style={styles.ghostButtonText}>{isLocating ? 'Finding nearby places...' : 'Use my current place'}</Text>
-        </TouchableOpacity>
+        </AppControl>
       </View>
 
       <View style={styles.preview}>
@@ -1103,9 +1103,9 @@ export default function Checkin() {
               const selected = rating === String(value);
               const filled = Number(rating) >= value;
               return (
-                <TouchableOpacity key={value} testID={`rating-star-${value}`} accessibilityLabel={`Rate ${value} out of 5`} accessibilityState={{selected}} {...(Platform.OS==='web'?{'aria-pressed':selected}:{})} style={styles.starButton} onPress={() => setRating(selected ? '' : String(value))}>
+                <AppControl key={value} testID={`rating-star-${value}`} accessibilityLabel={`Rate ${value} out of 5`} accessibilityState={{selected}} {...(Platform.OS==='web'?{'aria-pressed':selected}:{})} style={styles.starButton} onPress={() => setRating(selected ? '' : String(value))}>
                   <Star color={filled ? theme.accent : theme.tertiaryText} fill={filled ? theme.accent : 'transparent'} size={26} />
-                </TouchableOpacity>
+                </AppControl>
               );
             })}
           </View>

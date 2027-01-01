@@ -8,7 +8,7 @@ import { NativeTabs } from 'expo-router/native-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppTouchable as TouchableOpacity, AppControl } from '@/src/components/AppTouchable';
 import { Book, Compass, Map, Search, User } from 'lucide-react-native';
 import { getAdaptiveLayout, ANDROID_RAIL_WIDTH } from '@/src/lib/adaptiveLayout';
 import { resolveProtectedRoute, shouldRouteErrorToAuth } from '@/src/lib/sessionRouting';
@@ -65,7 +65,7 @@ export default function TabLayout() {
       <View style={styles.centered}>
         <Text style={styles.errorTitle}>Could not load your passport</Text>
         <Text style={styles.errorText}>Your session is active, but the profile data did not load.</Text>
-        <TouchableOpacity
+        <AppControl
           style={styles.retryButton}
           onPress={() => {
             setIsReady(false);
@@ -74,7 +74,7 @@ export default function TabLayout() {
           }}
         >
           <Text style={styles.retryText}>Retry</Text>
-        </TouchableOpacity>
+        </AppControl>
       </View>
     );
   }

@@ -11,7 +11,7 @@ import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useWebHeader } from '@/src/components/useWebHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppTouchable as TouchableOpacity, AppControl } from '@/src/components/AppTouchable';
 import { Link, Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Map as MapIcon } from 'lucide-react-native';
 import { TrailDetailPanel } from '@/src/components/TrailDetailPanel';
@@ -316,7 +316,7 @@ export default function Passport() {
             <Text accessibilityRole="header" style={styles.sectionTitle}>Your trails</Text>
             <Text style={styles.sectionMeta}>{savedTrails.length} saved</Text>
           </View>
-          <View style={styles.card}>{savedTrails.length ? trailList : <View style={styles.emptyTrailState}><Text style={styles.emptyTrailTitle}>Start a new trail</Text><Text style={styles.emptyText}>Bring together favorite experiences and places to visit next.</Text>{!webHeader ? <Link href="/trail/new" asChild><TouchableOpacity style={styles.emptyTrailAction}><Text style={styles.emptyTrailActionText}>Create trail</Text></TouchableOpacity></Link> : null}</View>}</View>
+          <View style={styles.card}>{savedTrails.length ? trailList : <View style={styles.emptyTrailState}><Text style={styles.emptyTrailTitle}>Start a new trail</Text><Text style={styles.emptyText}>Bring together favorite experiences and places to visit next.</Text>{!webHeader ? <Link href="/trail/new" asChild><AppControl style={styles.emptyTrailAction} testID="trails-empty-create-trail"><Text style={styles.emptyTrailActionText}>Create trail</Text></AppControl></Link> : null}</View>}</View>
   </>);
   const places = (<>
 <Text accessibilityRole="header" style={styles.sectionTitle}>Your places</Text>
@@ -331,8 +331,9 @@ export default function Passport() {
         contentContainerStyle={styles.chipRow}
         showsHorizontalScrollIndicator={false}
       >
-        <TouchableOpacity
+        <AppControl
           key={ALL_COUNTRIES}
+          testID="country-filter-all"
           accessibilityState={{selected:selectedCountry === ALL_COUNTRIES}}
           style={[styles.chip, selectedCountry === ALL_COUNTRIES ? styles.chipActive : styles.chipIdle]}
           onPress={() => {
@@ -340,11 +341,11 @@ export default function Passport() {
           }}
         >
           <Text style={selectedCountry === ALL_COUNTRIES ? styles.chipTextActive : styles.chipTextIdle}>{ALL_COUNTRIES}</Text>
-        </TouchableOpacity>
+        </AppControl>
         {countries.map((country) => {
           const active = selectedCountry === country;
           return (
-            <TouchableOpacity
+            <AppControl
               key={country}
               accessibilityState={{selected:active}}
               style={[styles.chip, active ? styles.chipActive : styles.chipIdle]}
@@ -353,7 +354,7 @@ export default function Passport() {
               }}
             >
               <Text style={active ? styles.chipTextActive : styles.chipTextIdle}>{country}</Text>
-            </TouchableOpacity>
+            </AppControl>
           );
         })}
       </ScrollView>
@@ -377,9 +378,9 @@ export default function Passport() {
                     <Text style={styles.timelineMeta}>{trip.country}</Text>
                     <Text style={styles.timelineMeta}>{visitRangeLabel(trip)}</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.saveTrailButton} onPress={() => confirmSelectionChange(() => { void saveSuggestedTrail(trip); })}>
+                    <AppControl style={styles.saveTrailButton} onPress={() => confirmSelectionChange(() => { void saveSuggestedTrail(trip); })}>
                       <Text style={styles.saveTrailButtonText}>Save as trail</Text>
-                    </TouchableOpacity>
+                    </AppControl>
                   </View>
                 );
               })

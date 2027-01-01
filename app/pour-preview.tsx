@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, Platform, StyleSheet, Text, View, ScrollView, useWindowDimensions, type ViewStyle, type NativeSyntheticEvent } from 'react-native';
-import { AppTouchable as Pressable } from '@/src/components/AppTouchable';
+import { AppControl } from '@/src/components/AppTouchable';
 import { useRouter } from 'expo-router';
 import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme';
 import { requireNativeView, requireOptionalNativeModule } from 'expo';
@@ -149,9 +149,9 @@ export default function PourPreview() {
   const actionLabel=!intro.ready?'Skip intro':done?'Back to check-in':finishing?'Finishing pour…':flowing?'Pause pour':'Pour manually';
   const content = <View style={[styles.screen, expandedText && styles.scrollContent, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 12, paddingLeft: insets.left + 18, paddingRight: insets.right + 18 }]}>
     <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back to check-in" onPress={goBack} style={styles.circle}><ArrowLeft color={theme.text} size={22}/></Pressable>
+      <AppControl accessibilityRole="button" accessibilityLabel="Back to check-in" onPress={goBack} style={styles.circle}><ArrowLeft color={theme.text} size={22}/></AppControl>
       <View style={styles.headerText}><Text style={styles.eyebrow}>HOPPIN · THE VIRTUAL TAP</Text><Text accessibilityRole="header" style={styles.title}>{done ? 'Cheers!' : 'A pour to remember.'}</Text><Text style={styles.beerLine} numberOfLines={2}>{profile.name} · {profile.glassLabel}</Text></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Reset virtual glass" onPress={reset} style={styles.circle}><RotateCcw color={theme.text} size={20}/></Pressable>
+      <AppControl accessibilityRole="button" accessibilityLabel="Reset virtual glass" onPress={reset} style={styles.circle}><RotateCcw color={theme.text} size={20}/></AppControl>
     </View>
     <View style={[styles.stage, expandedText && styles.scrollStage]} onLayout={(e) => {setSize({width:e.nativeEvent.layout.width,height:e.nativeEvent.layout.height});setStageReady(true);}}>
       {HingeObserver && <HingeObserver style={StyleSheet.absoluteFill} pointerEvents="none" onHingeChange={onHingeChange}/>}
@@ -165,9 +165,9 @@ export default function PourPreview() {
         <View style={styles.track}><View style={[styles.bar,{width:`${fill*100}%`}]}/></View>
       </View>
       <View style={{minHeight:40*Math.max(1,fontScale),justifyContent:"center"}}><Text style={styles.instruction}>{instruction}</Text></View>
-      <Pressable accessible accessibilityLabel={actionLabel} accessibilityRole="button" disabled={finishing} onPress={!intro.ready ? skipIntro : done ? goBack : () => { if (finishing) return; if (manual || rate > 0) stop(); else setManual(true); }} style={[styles.action,finishing&&{opacity:.65}]}>
+      <AppControl accessible accessibilityLabel={actionLabel} accessibilityRole="button" disabled={finishing} onPress={!intro.ready ? skipIntro : done ? goBack : () => { if (finishing) return; if (manual || rate > 0) stop(); else setManual(true); }} style={[styles.action,finishing&&{opacity:.65}]}>
         <Sparkles size={18} color={theme.onPrimary}/><Text style={styles.actionText}>{actionLabel}</Text>
-      </Pressable>
+      </AppControl>
       <Text style={styles.disclaimer}>A virtual ritual only. No check-in is saved here.</Text>
     </View>
   </View>;

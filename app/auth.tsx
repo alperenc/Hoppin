@@ -3,7 +3,7 @@ import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View, Keyboard, Platform, ScrollView } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppControl } from '@/src/components/AppTouchable';
 import { useTaskDismiss } from '@/src/components/useTaskDismiss';
 import { GoogleSignInButton } from '@/src/components/GoogleSignInButton';
 import { TaskCloseButton } from '@/src/components/TaskCloseButton';
@@ -190,19 +190,19 @@ export default function AuthRoute() {
 
         {!!status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text> : null}
 
-        <TouchableOpacity style={[styles.primary, !isAuthAvailable || busy || !email.trim() || !password ? styles.disabled : undefined]} onPress={submit} disabled={!isAuthAvailable || busy || !email.trim() || !password}>
+        <AppControl style={[styles.primary, !isAuthAvailable || busy || !email.trim() || !password ? styles.disabled : undefined]} onPress={submit} disabled={!isAuthAvailable || busy || !email.trim() || !password}>
           <Text style={styles.primaryText}>
             {isSubmitting ? 'Working...' : mode === 'signIn' ? 'Sign in' : 'Sign up'}
           </Text>
-        </TouchableOpacity>
+        </AppControl>
 
         {!isAuthAvailable ? (
-          <TouchableOpacity style={styles.demoButton} onPress={task.close}>
+          <AppControl style={styles.demoButton} onPress={task.close}>
             <Text style={styles.demoButtonText}>Continue with demo profile</Text>
-          </TouchableOpacity>
+          </AppControl>
         ) : null}
 
-        <TouchableOpacity
+        <AppControl
           style={styles.secondary}
           disabled={busy}
           onPress={() => {
@@ -213,7 +213,7 @@ export default function AuthRoute() {
           <Text style={styles.secondaryText}>
             {mode === 'signIn' ? 'Need an account? Sign up' : 'Already have one? Sign in'}
           </Text>
-        </TouchableOpacity>
+        </AppControl>
       </ScrollView>
     </View>
   );

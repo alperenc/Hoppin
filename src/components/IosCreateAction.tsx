@@ -1,7 +1,7 @@
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Image, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppTouchable } from './AppTouchable';
+import { AppControl } from './AppTouchable';
 import { addActionIcons, addActionLabels, type AddActionKind } from './addActionIcons';
 import { useHoppinTheme } from './hoppinTheme';
 import { hasDuoSideControls } from '@/src/lib/adaptiveLayout';
@@ -24,11 +24,11 @@ export function IosCreateAction({kind, onPress}: {kind: AddActionKind; onPress: 
   const theme = useHoppinTheme();
   const glass = isLiquidGlassAvailable();
   const icon = <Image source={addActionIcons[kind]} style={{width: 26, height: 26, tintColor: glass ? theme.text : theme.onPrimary}} accessibilityElementsHidden />;
-  return <AppTouchable accessibilityLabel={addActionLabels[kind]} onPress={onPress}
+  return <AppControl accessibilityLabel={addActionLabels[kind]} onPress={onPress}
     style={[styles.action, {right: insets.right + 16, bottom: insets.bottom + 12}]}>
     {glass ? <GlassView glassEffectStyle="regular" isInteractive style={styles.control}>{icon}</GlassView>
       : <View style={[styles.control, {backgroundColor: theme.primary}]}>{icon}</View>}
-  </AppTouchable>;
+  </AppControl>;
 }
 
 const styles = StyleSheet.create({

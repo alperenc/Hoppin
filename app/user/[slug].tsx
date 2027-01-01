@@ -4,7 +4,7 @@ import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme'
 import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Image as RNImage, StyleSheet, Text, View } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppTouchable as TouchableOpacity, AppControl } from '@/src/components/AppTouchable';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { checkinVisibilityLabel, followProfile, getCurrentProfile, getFollowCounts, getFollowedProfiles, getProfileByUsernameOrId, listMyTrails, listProfileTrails, listPublicProfileCheckins, unfollowProfile } from '@/src/lib/hoppin';
 import { Checkin, Profile, Trail } from '@/src/types/hoppin';
@@ -113,7 +113,7 @@ export default function PublicProfile() {
     return (
       <View style={styles.loadingWrap}>
         <Text style={styles.empty}>Profile not found.</Text>
-        <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.canGoBack() ? router.back() : router.replace('/discover')}><Text style={[styles.ctaText,{color:theme.text}]}>Back to Discover</Text></TouchableOpacity>
+        <AppControl style={[styles.cta, styles.secondary]} onPress={() => router.canGoBack() ? router.back() : router.replace('/discover')}><Text style={[styles.ctaText,{color:theme.text}]}>Back to Discover</Text></AppControl>
       </View>
     );
   }
@@ -145,13 +145,13 @@ export default function PublicProfile() {
         </View>
 
         {!isOwnProfile ? (
-          <TouchableOpacity
+          <AppControl
             onPress={toggleFollow}
             accessibilityLabel={isFollowingProfile ? `Unfollow ${profile.displayName}` : `Follow ${profile.displayName}`} accessibilityState={{selected:isFollowingProfile,busy:followBusy}} disabled={followBusy}
             style={[styles.cta, isFollowingProfile ? styles.followingButton : styles.secondary]}
           >
             <Text style={[styles.ctaText, !isFollowingProfile && {color: theme.text}]}>{isFollowingProfile ? 'Following' : 'Follow'}</Text>
-          </TouchableOpacity>
+          </AppControl>
         ) : null}
 
         {trails.length ? (

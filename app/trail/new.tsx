@@ -5,7 +5,7 @@ import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme'
 import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppTouchable as TouchableOpacity, AppControl } from '@/src/components/AppTouchable';
 import { TaskCloseButton } from '@/src/components/TaskCloseButton';
 import { useTaskDismiss } from '@/src/components/useTaskDismiss';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -287,7 +287,7 @@ export default function NewTrail() {
       <View style={styles.loadingWrap}>
         <Text style={styles.errorTitle}>Could not load trail composer</Text>
         <Text style={styles.errorText}>Your session is active, but Hoppin could not load the profile state.</Text>
-        <TouchableOpacity
+        <AppControl
           style={styles.retryButton}
           onPress={() => {
             setIsRouteReady(false);
@@ -296,7 +296,7 @@ export default function NewTrail() {
           }}
         >
           <Text style={styles.retryText}>Retry</Text>
-        </TouchableOpacity>
+        </AppControl>
       </View>
     );
   }
@@ -383,15 +383,15 @@ export default function NewTrail() {
                 <Text style={styles.itemMeta}>{item.meta}</Text>
               </View>
               <View style={[styles.itemActions, adaptive.narrow && styles.compactItemActions]}>
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Move stop up" disabled={index === 0} style={[styles.smallIconButton, index === 0 && { opacity: 0.35 }]} onPress={() => moveItem(index, -1)}>
+                <AppControl accessibilityRole="button" accessibilityLabel="Move stop up" disabled={index === 0} style={[styles.smallIconButton, index === 0 && { opacity: 0.35 }]} onPress={() => moveItem(index, -1)}>
                   <ArrowUp color={theme.secondaryText} size={16} />
-                </TouchableOpacity>
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Move stop down" disabled={index === items.length - 1} style={[styles.smallIconButton, index === items.length - 1 && { opacity: 0.35 }]} onPress={() => moveItem(index, 1)}>
+                </AppControl>
+                <AppControl accessibilityRole="button" accessibilityLabel="Move stop down" disabled={index === items.length - 1} style={[styles.smallIconButton, index === items.length - 1 && { opacity: 0.35 }]} onPress={() => moveItem(index, 1)}>
                   <ArrowDown color={theme.secondaryText} size={16} />
-                </TouchableOpacity>
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Remove stop" style={styles.smallIconButton} onPress={() => removeItem(item.key)}>
+                </AppControl>
+                <AppControl accessibilityRole="button" accessibilityLabel="Remove stop" style={styles.smallIconButton} onPress={() => removeItem(item.key)}>
                   <Trash2 color={theme.danger} size={16} />
-                </TouchableOpacity>
+                </AppControl>
               </View>
             </View>
           ))
@@ -436,15 +436,15 @@ export default function NewTrail() {
           </TouchableOpacity>
         ))}
         {placeQuery.trim() ? (
-          <TouchableOpacity style={styles.manualButton} onPress={addManualPlace}>
+          <AppControl style={styles.manualButton} onPress={addManualPlace}>
             <Text style={styles.manualButtonText}>Add "{placeQuery.trim()}" as a planned stop</Text>
-          </TouchableOpacity>
+          </AppControl>
         ) : null}
       </View>
 
-      <TouchableOpacity style={[styles.saveButton, !canSave ? styles.disabledButton : undefined]} onPress={saveTrail} disabled={!canSave}>
+      <AppControl style={[styles.saveButton, !canSave ? styles.disabledButton : undefined]} onPress={saveTrail} disabled={!canSave}>
         <Text style={styles.saveButtonText}>{isSaving ? 'Saving...' : 'Save trail'}</Text>
-      </TouchableOpacity>
+      </AppControl>
     </ScrollView>
   );
 }

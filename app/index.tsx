@@ -3,7 +3,7 @@ import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme'
 import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppControl } from '@/src/components/AppTouchable';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { Stamp, MapPinned, Sparkles, UsersRound } from 'lucide-react-native';
 import { AppDestination, resolveAppDestination, shouldRouteErrorToAuth } from '@/src/lib/sessionRouting';
@@ -51,7 +51,7 @@ export default function IndexRoute() {
       <View style={styles.centered}>
         <Text style={styles.errorTitle}>Could not load your session</Text>
         <Text style={styles.errorText}>Your account is signed in, but Hoppin could not load the profile state.</Text>
-        <TouchableOpacity
+        <AppControl
           style={styles.retryButton}
           onPress={() => {
             setDestination(null);
@@ -60,7 +60,7 @@ export default function IndexRoute() {
           }}
         >
           <Text style={styles.retryText}>Retry</Text>
-        </TouchableOpacity>
+        </AppControl>
       </View>
     );
   }
@@ -84,16 +84,16 @@ export default function IndexRoute() {
             Discover memorable places, collect passport stamps, and build trails worth sharing.
           </Text>
           <View style={styles.actionRow}>
-            <TouchableOpacity
+            <AppControl
               style={styles.primaryAction}
               onPress={() => router.push({ pathname: '/auth', params: { returnTo: '/checkin', mode: 'signUp' } })}
             >
               <Text style={styles.primaryActionText}>Start stamping</Text>
 
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.secondaryAction} onPress={() => router.push('/auth')}>
+            </AppControl>
+            <AppControl style={styles.secondaryAction} onPress={() => router.push('/auth')}>
               <Text style={styles.secondaryActionText}>Sign in</Text>
-            </TouchableOpacity>
+            </AppControl>
           </View>
         </View>
 

@@ -11,7 +11,7 @@ import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useWebHeader } from '@/src/components/useWebHeader';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Platform, Image as RNImage, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppTouchable as TouchableOpacity, AppControl } from '@/src/components/AppTouchable';
 import { Link, Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Beer, Map as MapIcon, MapPin, Plus, Sparkles, Star } from 'lucide-react-native';
 import { PassportMapPanel } from '@/src/components/PassportMapPanel';
@@ -327,7 +327,7 @@ export default function Home() {
             {categoryMapPending ? <View style={styles.categoryMapPlaceholder} accessibilityLiveRegion="polite">
               {categoryMapError === category ? <>
                 <Text style={styles.loadingText}>Could not load this category’s places.</Text>
-                <TouchableOpacity onPress={() => setMapRetry(value => value + 1)} accessibilityLabel="Retry category map" style={styles.mapRetry}><Text style={styles.mapRetryText}>Try again</Text></TouchableOpacity>
+                <AppControl onPress={() => setMapRetry(value => value + 1)} accessibilityLabel="Retry category map" style={styles.mapRetry}><Text style={styles.mapRetryText}>Try again</Text></AppControl>
               </> : <><ActivityIndicator color={theme.primary}/><Text style={styles.loadingText}>Loading places…</Text></>}
             </View> : <PassportMapPanel
               cityMapByKey={cityMapByKey}
@@ -383,14 +383,14 @@ export default function Home() {
         </Text>
           {leadRecommendation.kind === 'trail' ? (
             <Link href={`/trail/${leadRecommendation.trail.id}`} asChild>
-              <TouchableOpacity style={styles.leadAction}>
+              <AppControl style={styles.leadAction}>
                 <Text style={styles.leadActionText}>Open trail</Text>
-              </TouchableOpacity>
+              </AppControl>
             </Link>
           ) : leadRecommendation.kind === 'suggestion' ? (
-            <TouchableOpacity style={styles.leadAction} onPress={() => saveSuggestedTrail(leadRecommendation.trip)}>
+            <AppControl style={styles.leadAction} onPress={() => saveSuggestedTrail(leadRecommendation.trip)}>
               <Text style={styles.leadActionText}>Save as trail</Text>
-            </TouchableOpacity>
+            </AppControl>
           ) : null}
       </View>
       ) : null}
@@ -424,9 +424,9 @@ export default function Home() {
             <Text style={styles.emptyTrailTitle}>Create your first trail.</Text>
             <Text style={styles.emptyTrailText}>Start with an empty private draft or save a passport suggestion below.</Text>
             <Link href="/trail/new" asChild>
-              <TouchableOpacity style={styles.emptyTrailAction}>
+              <AppControl style={styles.emptyTrailAction} testID="passport-empty-create-trail">
                 <Text style={styles.emptyTrailActionText}>Create trail</Text>
-              </TouchableOpacity>
+              </AppControl>
             </Link>
           </View>
         )}
@@ -450,9 +450,9 @@ export default function Home() {
                 <Text style={styles.trailTitle}>{trail.city}</Text>
                 <Text style={styles.trailMeta}>{stampCountLabel(trail.checkinCount)} - {trail.country}</Text>
                 <Text style={styles.trailDate}>Updated {formatDate(trail.lastVisitedAt)}</Text>
-                <TouchableOpacity style={styles.saveTrailButton} onPress={() => saveSuggestedTrail(trail)}>
+                <AppControl style={styles.saveTrailButton} onPress={() => saveSuggestedTrail(trail)}>
                   <Text style={styles.saveTrailButtonText}>Save as trail</Text>
-                </TouchableOpacity>
+                </AppControl>
               </View>
             ))}
           </ScrollView>
@@ -499,16 +499,16 @@ export default function Home() {
           <Text style={styles.emptyText}>Add an experience to start filling your map.</Text>
           <View style={styles.emptyActions}>
             {!webHeader ? <Link href="/checkin" asChild>
-              <TouchableOpacity style={styles.emptyAction}>
+              <AppControl style={styles.emptyAction}>
                 <Plus color={theme.onPrimary} size={18} />
                 <Text style={styles.emptyActionText}>Add a stamp</Text>
-              </TouchableOpacity>
+              </AppControl>
             </Link> : null}
             <Link href="/discover" asChild>
-              <TouchableOpacity style={styles.emptySecondaryAction}>
+              <AppControl style={styles.emptySecondaryAction}>
                 <MapIcon color={theme.link} size={18} />
                 <Text style={styles.emptySecondaryActionText}>Discover trails</Text>
-              </TouchableOpacity>
+              </AppControl>
             </Link>
           </View>
         </View>

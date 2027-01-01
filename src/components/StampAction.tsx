@@ -1,7 +1,7 @@
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { addActionIcons, type AddActionKind } from '@/src/components/addActionIcons';
 import { Platform, Image, Text, View, StyleSheet } from 'react-native';
-import { AppTouchable } from '@/src/components/AppTouchable';
+import { AppControl } from '@/src/components/AppTouchable';
 import { useThemedStyles, type HoppinTheme } from '@/src/components/hoppinTheme';
 
 /** A native toolbar add action, shared by the passport and Trails screens. */
@@ -13,9 +13,9 @@ export function HeaderAddAction({ onPress, label, accessibilityLabel, kind, icon
   const color = glass ? theme.text : iconOnly ? theme.onPrimaryContainer : theme.onPrimary;
   const contents = <><Image source={addActionIcons[kind]} style={{width: 24, height: 24, tintColor: color}} accessibilityElementsHidden />{!iconOnly ? <Text style={[styles.label, { color }]}>{label}</Text> : null}</>;
   return (
-    <AppTouchable testID={testID} accessibilityLabel={accessibilityLabel} onPress={onPress} style={styles.touch}>
+    <AppControl testID={testID} accessibilityLabel={accessibilityLabel} onPress={onPress} style={styles.touch}>
       {glass ? <GlassView glassEffectStyle="regular" isInteractive style={[styles.glass, iconOnly && styles.iconOnly]}>{contents}</GlassView> : <View style={[styles.filled, iconOnly && styles.tonalIcon]}>{contents}</View>}
-    </AppTouchable>
+    </AppControl>
   );
 }
 export function StampAction({ onPress }: { onPress: () => void }) {

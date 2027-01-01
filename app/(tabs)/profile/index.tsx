@@ -3,7 +3,7 @@ import { useAdaptiveScreen } from '@/src/components/useAdaptiveScreen';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { View, StyleSheet, Text, Alert, Platform, Keyboard, Share, TextInput, ScrollView, ActivityIndicator, Image as RNImage } from 'react-native';
-import { AppTouchable as TouchableOpacity } from '@/src/components/AppTouchable';
+import { AppControl } from '@/src/components/AppTouchable';
 import { useRouter } from 'expo-router';
 import { ImagePlus, X } from 'lucide-react-native';
 import { useWebPullToRefresh } from '@/src/components/useWebPullToRefresh';
@@ -196,17 +196,17 @@ export default function Profile() {
       <View style={styles.centered}>
         <Text style={styles.errorTitle}>Could not load your profile</Text>
         <Text style={styles.errorText}>{loadError ?? 'Profile data was unavailable.'}</Text>
-        <TouchableOpacity style={styles.cta} onPress={() => void loadProfile()}>
+        <AppControl style={styles.cta} onPress={() => void loadProfile()}>
           <Text style={styles.ctaText}>Retry</Text>
-        </TouchableOpacity>
+        </AppControl>
         {isSignedIn ? (
-          <TouchableOpacity style={[styles.cta, styles.secondary, isSigningOut ? styles.disabled : undefined]} onPress={signOut} disabled={isSigningOut}>
+          <AppControl style={[styles.cta, styles.secondary, isSigningOut ? styles.disabled : undefined]} onPress={signOut} disabled={isSigningOut}>
             <Text style={[styles.ctaText, {color: theme.text}]}>{isSigningOut ? 'Signing out...' : 'Sign out'}</Text>
-          </TouchableOpacity>
+          </AppControl>
         ) : (
-          <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.push('/auth')}>
+          <AppControl style={[styles.cta, styles.secondary]} onPress={() => router.push('/auth')}>
             <Text style={[styles.ctaText, {color: theme.text}]}>Sign in</Text>
-          </TouchableOpacity>
+          </AppControl>
         )}
       </View>
     );
@@ -265,7 +265,7 @@ export default function Profile() {
       <View style={styles.panel}>
         <View style={styles.panelHeader}>
           <Text style={styles.panelTitle}>{Platform.OS === "web" ? "Make it yours" : "Profile identity"}</Text>
-          <TouchableOpacity
+          <AppControl
             style={styles.textButton}
             onPress={() => {
               if (!isEditingIdentity) { setIsEditingIdentity(true); return; }
@@ -289,7 +289,7 @@ export default function Profile() {
             disabled={savingIdentity}
           >
             <Text style={styles.textButtonLabel}>{isEditingIdentity ? 'Cancel' : 'Edit'}</Text>
-          </TouchableOpacity>
+          </AppControl>
         </View>
         {isEditingIdentity ? (
           <View style={styles.identityForm}>
@@ -302,15 +302,15 @@ export default function Profile() {
                 )}
               </View>
               <View style={styles.avatarActions}>
-                <TouchableOpacity style={styles.avatarButton} onPress={pickAvatar} disabled={savingIdentity}>
+                <AppControl style={styles.avatarButton} onPress={pickAvatar} disabled={savingIdentity}>
                   <ImagePlus color={theme.link} size={17} />
                   <Text style={styles.avatarButtonText}>{avatarUrl ? 'Change photo' : 'Add photo'}</Text>
-                </TouchableOpacity>
+                </AppControl>
                 {avatarUrl ? (
-                  <TouchableOpacity style={styles.avatarClearButton} onPress={() => setAvatarUrl('')} disabled={savingIdentity}>
+                  <AppControl style={styles.avatarClearButton} onPress={() => setAvatarUrl('')} disabled={savingIdentity}>
                     <X color={theme.secondaryText} size={16} />
                     <Text style={styles.avatarClearText}>Remove</Text>
-                  </TouchableOpacity>
+                  </AppControl>
                 ) : null}
               </View>
             </View>
@@ -337,9 +337,9 @@ export default function Profile() {
                 onChangeText={setUsername}
               />
             </View>
-            <TouchableOpacity style={[styles.cta, !canSaveIdentity ? styles.disabled : undefined]} onPress={saveIdentity} disabled={!canSaveIdentity}>
+            <AppControl style={[styles.cta, !canSaveIdentity ? styles.disabled : undefined]} onPress={saveIdentity} disabled={!canSaveIdentity}>
               <Text style={styles.ctaText}>{savingIdentity ? 'Saving…' : 'Save profile'}</Text>
-            </TouchableOpacity>
+            </AppControl>
           </View>
         ) : (
           <View style={styles.identitySummary}>
@@ -348,10 +348,10 @@ export default function Profile() {
         )}
       </View>
 
-      <TouchableOpacity style={styles.cta} onPress={shareProfile}>
+      <AppControl style={styles.cta} onPress={shareProfile}>
         <Text style={styles.ctaText}>Share public profile</Text>
-      </TouchableOpacity>
-      <TouchableOpacity
+      </AppControl>
+      <AppControl
         style={[styles.cta, styles.secondary, savingRole ? styles.disabled : undefined]}
         onPress={toggleCreatorRole}
         disabled={savingRole}
@@ -359,7 +359,7 @@ export default function Profile() {
         <Text style={[styles.ctaText, {color: theme.text}]}>
           {savingRole ? 'Saving…' : me.isCreator ? 'Set as explorer profile' : 'Set as creator profile'}
         </Text>
-      </TouchableOpacity>
+      </AppControl>
       {isAuthAvailable ? (
         <>
           <Text style={styles.emailText}>
@@ -370,24 +370,24 @@ export default function Profile() {
               : 'Sign in to sync shared profile data'}
           </Text>
           {!isSignedIn ? (
-            <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.push('/auth')}>
+            <AppControl style={[styles.cta, styles.secondary]} onPress={() => router.push('/auth')}>
               <Text style={[styles.ctaText, {color: theme.text}]}>Sign in to sync</Text>
-            </TouchableOpacity>
+            </AppControl>
           ) : null}
         </>
       ) : (
         <>
           <Text style={styles.emailText}>Sample passport. Sign-in is not available in this preview.</Text>
-          <TouchableOpacity style={[styles.cta, styles.secondary]} onPress={() => router.push('/auth')}>
+          <AppControl style={[styles.cta, styles.secondary]} onPress={() => router.push('/auth')}>
             <Text style={[styles.ctaText, {color: theme.text}]}>Sign in or create account</Text>
-          </TouchableOpacity>
+          </AppControl>
         </>
       )}
       {isAuthAvailable && isSignedIn ? (
         <>
-          <TouchableOpacity style={[styles.cta, styles.secondary, isSigningOut ? styles.disabled : undefined]} onPress={signOut} disabled={isSigningOut}>
+          <AppControl style={[styles.cta, styles.secondary, isSigningOut ? styles.disabled : undefined]} onPress={signOut} disabled={isSigningOut}>
             <Text style={[styles.ctaText, {color: theme.text}]}>{isSigningOut ? 'Signing out...' : 'Sign out'}</Text>
-          </TouchableOpacity>
+          </AppControl>
         </>
       ) : null}
     </ScrollView>
